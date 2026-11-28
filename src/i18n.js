@@ -345,8 +345,8 @@ export function clearTranslationCache(){
   } catch (e) {}
 }
 
-async function _callGeminiGenerateJson(apiKey, promptText){
-  var models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+export async function _callGeminiGenerateJson(apiKey, promptText){
+  var models = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   var lastErr = null;
   for (var i = 0; i < models.length; i++) {
     var model = models[i];
@@ -375,6 +375,90 @@ async function _callGeminiGenerateJson(apiKey, promptText){
     return JSON.parse(cleaned);
   }
   throw lastErr || new Error('Gemini request failed');
+}
+
+export const MONTHLY_REPORT_PROMPT_INSTRUCTIONS = {
+  ar: [
+    'أنت مساعد تربوي محترف متخصص في صياغة التقارير الشهرية لحلقات القرآن الكريم واللغة العربية والعلوم الشرعية.',
+    'المطلوب: صياغة تقرير شهري احترافي ومنظم باللغة العربية الفصحى الواضحة استناداً إلى بيانات الحصص المرفقة بصيغة JSON.',
+    '',
+    'التزم حرفياً بالبنية التالية (من 4 أقسام رئيسية):',
+    '1) الترويسة (Header):',
+    '   - عنوان واضح: 📋 التقرير الشهري',
+    '   - 🔹 اسم المجموعة: اكتب اسم المجموعة كاملاً مع رقم/كود المعرف الخاص بها كما ورد في البيانات دون حذفه.',
+    '   - 🔹 اسم الطالب / الطلاب: اذكر اسم الطالب أو أسماء الطلاب.',
+    '   - 🔹 المادة: اذكر المواد المدروسة فعلياً.',
+    '   - 🔹 عدد الساعات: اذكر المدة الإجمالية للشهر كما وردت في البيانات.',
+    '   - 🔹 المراجع: اذكر المراجع المحددة.',
+    '',
+    '2) ما تم دراسته خلال الشهر (صياغة سردية ذكية ومجمعة - Smart Narrative Synthesis):',
+    '   - العنوان: 📖 ما تم دراسته خلال الشهر:',
+    '   - اكتب لكل طالب فقرة أو نقاطاً مجمعة تلخص حصيلة الشهر كله بشكل ذكي ومترابط.',
+    '   - ممنوع منعاً باتاً سرد تفاصيل كل حصة يومياً أو تكرير أسطر الحصص الفردية أو تواريخها حصةً بحصة.',
+    '   - في القرآن الكريم: ادمج النطاقات المتصلة بذكاء (مثلاً: الحفظ/التسميع الجديد من سورة ... آية ... إلى سورة ... آية ...، والمراجعة من ... إلى ...، والتلاوة أو المقرأة إن وُجدت).',
+    '   - في اللغة العربية: لخّص المستويات والدروس وقواعد القراءة والمهارات المدروسة بشكل متماسك.',
+    '   - في العلوم الشرعية: لخّص الموضوعات والدروس الشرعية المنجزة.',
+    '   - يمكنك الإشارة باختصار شديد لانتظام الحضور أو التقدم العام إذا كان مفيداً في الصياغة، واستخدم نبرة تربوية مهنية موجزة.',
+    '',
+    '3) مواعيد الأسرة خلال الشهر:',
+    '   - العنوان: 🔔 مواعيد الأسرة خلال الشهر:',
+    '   - استخلص واعرض الأيام والأوقات الفعلية المجدولة من بيانات الجدول (`schedule`) وأي تعديلات أو حصص إضافية في الشهر أو ثابت مواعيد الأسرة.',
+    '',
+    '4) قسم الملاحظات والتوقيع (يُتركان فارغين تماماً للمعلم):',
+    '   - أضف عنوان: 📌 ملاحظات ومتابعة:',
+    '   - اترك تحته سطرين فارغين تماماً دون كتابة أي نص أو ملاحظات أو عبارات افتراضية.',
+    '   - أضف في النهاية سطر التوقيع: ✍️ التوقيع:',
+    '   - اترك ما بعد "✍️ التوقيع:" فارغاً تماماً دون كتابة اسم المعلم أو أي توقيع ليقوم المعلم بتعبئته يدوياً.',
+    '',
+    'قواعد الإخراج:',
+    '- أرجع كائن JSON صالحاً فقط بهذا الشكل: {"report": "..."}',
+    '- لا تضع أي نص خارج JSON، ولا تستخدم تنسيق Markdown معقد (بدون ** أو #) لأن التقرير مخصص للنسخ المباشر والمشاركة النصية.'
+  ].join('\n'),
+  en: [
+    'You are an experienced Islamic and Arabic education coordinator drafting formal monthly progress reports for Quran, Arabic Language, and Islamic Studies lessons.',
+    'Task: Draft a polished, well-structured Monthly Report in clear, natural English based strictly on the provided monthly JSON session payload.',
+    '',
+    'Strictly follow this exact 4-part layout:',
+    '1) Header:',
+    '   - Title: 📋 Monthly Report',
+    '   - 🔹 Group Name: Include the FULL group name WITH its ID code exactly as provided (keep any numeric ID/code intact while transliterating Arabic group words naturally).',
+    '   - 🔹 Student Name(s): List the student name(s) in clean natural English transliteration.',
+    '   - 🔹 Subject: State the active subject(s) studied during the month.',
+    '   - 🔹 Total Monthly Duration: State the total duration in hours/minutes.',
+    '   - 🔹 References: Translate/state the curriculum references.',
+    '',
+    '2) Studied Content During the Month (Smart Narrative Synthesis):',
+    '   - Heading: 📖 Studied Content During the Month:',
+    '   - For each student, write a smart, cohesive monthly synthesis across all sessions.',
+    '   - DO NOT list raw individual daily sessions, session numbers, or date-by-date logs.',
+    '   - Holy Quran: Intelligently merge continuous ranges (e.g., New Memorization / Recitation from Surah X to Surah Y, Revision from Surah A to Surah B, and Reading / Al-Maqra\'ah if present) using standard English Surah names.',
+    '   - Arabic Language: Summarize covered levels, reading rules, and literacy/grammar topics concisely.',
+    '   - Islamic Studies: Summarize covered Islamic studies topics concisely.',
+    '',
+    '3) Family Schedule During the Month:',
+    '   - Heading: 🔔 Family Schedule During the Month:',
+    '   - Extract and clearly present the actual scheduled days and times from `schedule` data (including any monthly appointment adjustments or family schedule constant).',
+    '',
+    '4) Blank Notes & Signature Sections (MUST remain completely blank for manual entry):',
+    '   - Heading: 📌 Notes & Follow-up Remarks:',
+    '   - Leave two completely blank lines underneath (do NOT generate notes, placeholders, or remarks).',
+    '   - Final line: ✍️ Signature:',
+    '   - Leave everything after "✍️ Signature:" completely blank (do NOT fill in the teacher name or signature).',
+    '',
+    'Output Rules:',
+    '- Return ONLY a single valid JSON object in the exact format: {"report": "..."}',
+    '- Do not include any text outside JSON, and avoid Markdown syntax (** or ##) since the output is pasted directly into plain-text messaging apps.'
+  ].join('\n')
+};
+
+export function getMonthlyReportPromptInstructions(lang){
+  return lang === 'en' ? MONTHLY_REPORT_PROMPT_INSTRUCTIONS.en : MONTHLY_REPORT_PROMPT_INSTRUCTIONS.ar;
+}
+
+export function buildMonthlyReportPrompt(payload, lang){
+  var targetLang = lang === 'en' ? 'en' : 'ar';
+  var instructions = getMonthlyReportPromptInstructions(targetLang);
+  return instructions + '\n\nMonthly Session Data (JSON):\n' + JSON.stringify(payload);
 }
 
 export async function translateTextsOnline(texts, targetLang){
@@ -468,6 +552,7 @@ if (typeof window !== 'undefined') {
     TRANS_CACHE_KEY,
     SURAH_EN,
     REPORT_I18N,
+    MONTHLY_REPORT_PROMPT_INSTRUCTIONS,
     translateSurahName,
     translateLessonOrder,
     translateLevel,
@@ -476,6 +561,9 @@ if (typeof window !== 'undefined') {
     getCachedTranslation,
     setCachedTranslation,
     clearTranslationCache,
+    _callGeminiGenerateJson,
+    getMonthlyReportPromptInstructions,
+    buildMonthlyReportPrompt,
     translateTextsOnline,
     testGeminiApiKey
   });

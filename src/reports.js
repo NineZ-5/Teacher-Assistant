@@ -11,7 +11,9 @@ import {
   translateLevel,
   translateDuration,
   translateStandardRowType,
-  translateTextsOnline
+  translateTextsOnline,
+  _callGeminiGenerateJson,
+  buildMonthlyReportPrompt
 } from './i18n.js';
 
 export function durationToWords(durInput){
@@ -633,34 +635,387 @@ export function parseEditedReportForStudent(report, studentName){
   return { studyItems: items };
 }
 
+function _formatTimeForMonthlyReport(timeHM, lang){
+  if (!timeHM) return '';
+  var parts = String(timeHM).trim().split(':');
+  if (parts.length < 2) return String(timeHM);
+  var h = parseInt(parts[0], 10);
+  var m = String(parseInt(parts[1], 10)).padStart(2, '0');
+  if (isNaN(h)) return String(timeHM);
+  var fmt = (data && data.settings && data.settings.timeFormat) || '12h';
+  if (fmt === '24h') return String(h).padStart(2, '0') + ':' + m;
+  var h12 = h % 12;
+  if (h12 === 0) h12 = 12;
+  if (lang === 'en') {
+    var periodEn = h >= 12 ? 'PM' : 'AM';
+    return h12 + ':' + m + ' ' + periodEn;
+  }
+  var periodAr = h >= 12 ? 'م' : 'ص';
+  return h12 + ':' + m + ' ' + periodAr;
+}
+
+export function _extractMonthlyScheduleSummary(groupObj, year, month, lang, familyConst){
+  var isEn = lang === 'en';
+  var dayNames = isEn
+    ? REPORT_I18N.en.days
+    : ((typeof window !== 'undefined' && window.DAY_NAMES) ? window.DAY_NAMES : REPORT_I18N.ar.days);
+
+  var padMonth = String(month).padStart(2, '0');
+  var monthStartISO = year + '-' + padMonth + '-01';
+  var lastDay = new Date(year, month, 0).getDate();
+  var monthEndISO = year + '-' + padMonth + '-' + String(lastDay).padStart(2, '0');
+  var tz = (groupObj && groupObj.timezone) ? groupObj.timezone : '';
+
+  var ruleDescriptions = [];
+  var rules = (groupObj && Array.isArray(groupObj.schedule)) ? groupObj.schedule : [];
+  rules.forEach(function(r){
+    if (!r) return;
+    var rStart = r.startDate || r.createdAt || '';
+    if (rStart && rStart > monthEndISO) return;
+    if (r.endDate && r.endDate < monthStartISO) return;
+
+    var rep = r.repeat || 'weekly';
+    var timeStr = _formatTimeForMonthlyReport(r.time || '', lang);
+    var desc = '';
+
+    if (rep === 'weekly') {
+      var days = (Array.isArray(r.daysOfWeek) && r.daysOfWeek.length) ? r.daysOfWeek : [r.dayOfWeek];
+      var dayLabels = days.map(function(d){ return dayNames[d] || ''; }).filter(Boolean);
+      desc = isEn
+        ? ('Every ' + (dayLabels.join(', ') || 'week'))
+        : ('كل ' + (dayLabels.join('، ') || 'أسبوع'));
+    } else if (rep === 'biweekly') {
+      var bDays = (Array.isArray(r.daysOfWeek) && r.daysOfWeek.length) ? r.daysOfWeek : [r.dayOfWeek];
+      var bLabels = bDays.map(function(d){ return dayNames[d] || ''; }).filter(Boolean);
+      desc = isEn
+        ? ('Biweekly (' + (bLabels.join(', ') || '') + ')')
+        : ('كل أسبوعين (' + (bLabels.join('، ') || '') + ')');
+    } else if (rep === 'daily') {
+      var step = Math.max(1, parseInt(r.interval, 10) || 1);
+      desc = isEn
+        ? (step === 1 ? 'Daily' : ('Every ' + step + ' days'))
+        : (step === 1 ? 'يومياً' : ('كل ' + step + ' أيام'));
+    } else if (rep === 'monthly') {
+      var dom = parseInt(r.monthlyDay, 10) || (r.startDate ? new Date(r.startDate + 'T00:00:00').getDate() : 1);
+      desc = isEn ? ('Monthly (day ' + dom + ')') : ('شهرياً (يوم ' + dom + ')');
+    } else {
+      desc = isEn
+        ? ('Every ' + (dayNames[r.dayOfWeek] || ''))
+        : ('كل ' + (dayNames[r.dayOfWeek] || ''));
+    }
+
+    if (timeStr) desc += (isEn ? ' at ' : ' الساعة ') + timeStr;
+    if (tz) desc += ' (' + tz + ')';
+    if (r.endDate && r.endDate <= monthEndISO) {
+      var endDisplay = r.endDate.split('-').reverse().join('/');
+      desc += (isEn ? ' until ' : ' حتى ') + endDisplay;
+    }
+    if (ruleDescriptions.indexOf(desc) === -1) ruleDescriptions.push(desc);
+  });
+
+  var appointmentsNote = [];
+  var appts = Array.isArray(data && data.appointments) ? data.appointments : [];
+  if (groupObj) {
+    appts.forEach(function(a){
+      if (!a || a.groupId !== groupObj.id || !a.date) return;
+      var ay = parseInt(a.date.slice(0, 4), 10);
+      var am = parseInt(a.date.slice(5, 7), 10);
+      if (ay !== year || am !== month) return;
+      var dDisp = a.date.split('-').reverse().join('/');
+      var tDisp = a.time ? _formatTimeForMonthlyReport(a.time, lang) : '';
+      if (a.type === 'extra') {
+        appointmentsNote.push(isEn
+          ? ('Extra session on ' + dDisp + (tDisp ? ' at ' + tDisp : ''))
+          : ('موعد إضافي يوم ' + dDisp + (tDisp ? ' الساعة ' + tDisp : '')));
+      } else if (a.type === 'cancel') {
+        appointmentsNote.push(isEn
+          ? ('Cancelled session on ' + dDisp + (tDisp ? ' (' + tDisp + ')' : ''))
+          : ('إلغاء موعد يوم ' + dDisp + (tDisp ? ' (' + tDisp + ')' : '')));
+      }
+    });
+  }
+
+  var cleanConst = (familyConst && familyConst !== '[أضف المواعيد هنا]') ? String(familyConst).trim() : '';
+  var parts = [];
+  if (ruleDescriptions.length) parts.push(ruleDescriptions.join(isEn ? ' | ' : ' | '));
+  if (appointmentsNote.length) parts.push(appointmentsNote.join(isEn ? '; ' : '؛ '));
+  if (cleanConst && parts.indexOf(cleanConst) === -1) parts.push(cleanConst);
+
+  return {
+    timezone: tz,
+    rules: ruleDescriptions,
+    appointments: appointmentsNote,
+    constantValue: cleanConst,
+    summaryText: parts.join('\n')
+  };
+}
+
+export function _collectMonthlySubjectSummary(targetSessions, lang){
+  var isEn = lang === 'en';
+  var subs = { quran: false, arabic: false, islamic: false };
+  (targetSessions || []).forEach(function(s){
+    if (s && s.subjects && typeof s.subjects === 'object') {
+      if (s.subjects.quran) subs.quran = true;
+      if (s.subjects.arabic) subs.arabic = true;
+      if (s.subjects.islamic) subs.islamic = true;
+    } else if (s && s.subject) {
+      var str = String(s.subject);
+      if (str.indexOf('قرآن') !== -1 || str.toLowerCase().indexOf('quran') !== -1) subs.quran = true;
+      if (str.indexOf('عربية') !== -1 || str.toLowerCase().indexOf('arabic') !== -1) subs.arabic = true;
+      if (str.indexOf('شرعية') !== -1 || str.toLowerCase().indexOf('islamic') !== -1) subs.islamic = true;
+    }
+    var sdStudents = (s && s.data && Array.isArray(s.data.students)) ? s.data.students : [];
+    sdStudents.forEach(function(st){
+      if (st.studyRows && st.studyRows.length) subs.quran = true;
+      if (st.arabicStudyRows && st.arabicStudyRows.length) subs.arabic = true;
+      if (st.islamicStudyRows && st.islamicStudyRows.length) subs.islamic = true;
+    });
+  });
+  if (!subs.quran && !subs.arabic && !subs.islamic) subs.quran = true;
+
+  var labels = [];
+  if (isEn) {
+    if (subs.quran) labels.push(REPORT_I18N.en.quran);
+    if (subs.arabic) labels.push(REPORT_I18N.en.arabic);
+    if (subs.islamic) labels.push(REPORT_I18N.en.islamic);
+    return { flags: subs, label: labels.join(' & ') };
+  }
+  if (subs.quran) labels.push('القرآن الكريم');
+  if (subs.arabic) labels.push('اللغة العربية');
+  if (subs.islamic) labels.push('العلوم الشرعية');
+  return { flags: subs, label: labels.join(' و ') };
+}
+
+function _compactQuranRowsForPayload(rows){
+  if (!Array.isArray(rows)) return [];
+  var out = [];
+  rows.forEach(function(r){
+    if (!r) return;
+    if (r.form === 'free-text') {
+      if (r.text && String(r.text).trim()) {
+        out.push({ type: r.type || '', form: 'free-text', text: String(r.text).trim() });
+      }
+      return;
+    }
+    if (!r.mainSurah) return;
+    var item = { type: r.type || '', surah: r.mainSurah };
+    if (r.rangeType === 'surahs') {
+      item.rangeType = 'surahs';
+      if (r.toSurah) item.toSurah = r.toSurah;
+    } else {
+      item.rangeType = 'ayat';
+      if (r.from) item.fromAyah = r.from;
+      if (r.to) item.toAyah = r.to;
+    }
+    out.push(item);
+  });
+  return out;
+}
+
+export function _collectMonthlyAiPayload(ownerType, ownerId, year, month, lang, targetSessions){
+  var totalMins = targetSessions.reduce(function(sum, s){ return sum + (parseInt(s.duration, 10) || 0); }, 0);
+  var durText = lang === 'en' ? translateDuration(totalMins, 'en') : durationToWords(totalMins);
+  var groupName = '';
+  var gidC = null;
+  var targetStudents = [];
+
+  if (ownerType === 'group') {
+    var g = data.groups.find(function(x){ return x.id === ownerId; });
+    groupName = g ? g.name : '';
+    gidC = ownerId;
+    targetStudents = data.students.filter(function(s){
+      return s.groupId === ownerId && targetSessions.some(function(ts){ return (ts.studentIds || []).indexOf(s.id) !== -1; });
+    });
+    if (!targetStudents.length) {
+      var seenNames = {};
+      targetSessions.forEach(function(ts){
+        var sdSt = (ts.data && Array.isArray(ts.data.students)) ? ts.data.students : [];
+        sdSt.forEach(function(stRow){
+          var nm = normalize(stRow.name || '');
+          if (nm && !seenNames[nm]) {
+            seenNames[nm] = true;
+            targetStudents.push({ id: '', name: stRow.name.trim(), gender: stRow.gender || 'male', constants: [] });
+          }
+        });
+      });
+    }
+  } else {
+    var stSingle = data.students.find(function(x){ return x.id === ownerId; });
+    var gSingle = stSingle ? data.groups.find(function(x){ return x.id === stSingle.groupId; }) : null;
+    groupName = gSingle ? gSingle.name : '';
+    gidC = gSingle ? gSingle.id : null;
+    if (stSingle) targetStudents = [stSingle];
+  }
+
+  var groupObj = gidC ? data.groups.find(function(x){ return x.id === gidC; }) : null;
+  var getConstantFn = (typeof window !== 'undefined' && window.getConstant)
+    ? window.getConstant
+    : function(type, id, key, fallback){
+        var list = type === 'group' ? (data.groups || []) : (data.students || []);
+        var owner = list.find(function(o){ return o.id === id; });
+        if (!owner || !owner.constants) return fallback || '';
+        for (var i = 0; i < owner.constants.length; i++) {
+          if (normalize(owner.constants[i].key) === normalize(key)) return owner.constants[i].value;
+        }
+        return fallback || '';
+      };
+
+  var subjSummary = _collectMonthlySubjectSummary(targetSessions, lang);
+  var defaultRefs = lang === 'en' ? subjSummary.label : subjSummary.label;
+  var refs = gidC ? getConstantFn('group', gidC, 'المراجع', defaultRefs) : defaultRefs;
+  var familyConst = gidC ? getConstantFn('group', gidC, 'مواعيد الأسرة', '') : '';
+  var scheduleSummary = _extractMonthlyScheduleSummary(groupObj, year, month, lang, familyConst);
+
+  var groupExtraConstants = (groupObj && Array.isArray(groupObj.constants))
+    ? groupObj.constants
+        .filter(function(c){ return c.key && c.value && normalize(c.key) !== 'المراجع' && normalize(c.key) !== 'مواعيد الأسرة'; })
+        .map(function(c){ return { key: c.key, value: c.value }; })
+    : [];
+
+  var monthNamesAr = (typeof window !== 'undefined' && window.MONTH_NAMES)
+    ? window.MONTH_NAMES
+    : ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  var monthNamesEn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var monthLabel = lang === 'en' ? (monthNamesEn[month - 1] || String(month)) : (monthNamesAr[month - 1] || String(month));
+
+  var studentsPayload = targetStudents.map(function(st){
+    var sSessions = st.id
+      ? targetSessions.filter(function(s){ return (s.studentIds || []).indexOf(st.id) !== -1; })
+      : targetSessions;
+
+    var attCounts = { present: 0, excused: 0, absent: 0, total: sSessions.length };
+    var levels = [];
+    var sessionEntries = [];
+
+    sSessions.forEach(function(s){
+      var sd = s.data;
+      var sData = null;
+      if (sd && Array.isArray(sd.students)) {
+        sData = sd.students.find(function(x){ return normalize(x.name) === normalize(st.name); });
+        if (!sData && sd.students.length === 1 && targetStudents.length === 1) {
+          sData = sd.students[0];
+        }
+      }
+
+      var att = (sData && sData.attendance) ? sData.attendance : 'present';
+      if (att === 'present') attCounts.present++;
+      else if (att === 'excused') attCounts.excused++;
+      else if (att === 'absent') attCounts.absent++;
+
+      var lvl = (sData && sData.level) ? sData.level : '';
+      if (lvl && levels.indexOf(lvl) === -1) levels.push(lvl);
+
+      var editedItems = [];
+      if (s.reportEdited && s.report) {
+        var parsedEd = parseEditedReportForStudent(s.report, st.name);
+        if (parsedEd && parsedEd.studyItems && parsedEd.studyItems.length) {
+          editedItems = parsedEd.studyItems;
+        }
+      }
+
+      var entry = {
+        date: s.date || '',
+        lessonNumber: s.lessonNumber || (sd && sd.lesson) || '',
+        durationMinutes: parseInt(s.duration, 10) || 0,
+        attendance: att,
+        level: lvl,
+        notes: (sData && sData.notes) ? String(sData.notes).trim() : '',
+        studyRows: sData ? _compactQuranRowsForPayload(sData.studyRows) : [],
+        homeworkRows: sData ? _compactQuranRowsForPayload(sData.homeworkRows) : [],
+        arabicStudyRows: (sData && Array.isArray(sData.arabicStudyRows)) ? sData.arabicStudyRows.filter(Boolean) : [],
+        arabicHomeworkRows: (sData && Array.isArray(sData.arabicHomeworkRows)) ? sData.arabicHomeworkRows.filter(Boolean) : [],
+        islamicStudyRows: (sData && Array.isArray(sData.islamicStudyRows)) ? sData.islamicStudyRows.filter(Boolean) : [],
+        islamicHomeworkRows: (sData && Array.isArray(sData.islamicHomeworkRows)) ? sData.islamicHomeworkRows.filter(Boolean) : []
+      };
+
+      if (editedItems.length) entry.editedStudyItems = editedItems;
+      else if (s.reportEdited && s.report) entry.editedReportExcerpt = String(s.report).slice(0, 700);
+
+      sessionEntries.push(entry);
+    });
+
+    var studentExtraConstants = Array.isArray(st.constants)
+      ? st.constants
+          .filter(function(c){ return c.key && c.value && normalize(c.key) !== 'المراجع' && normalize(c.key) !== 'مواعيد الأسرة'; })
+          .map(function(c){ return { key: c.key, value: c.value }; })
+      : [];
+
+    return {
+      name: st.name,
+      gender: st.gender || 'male',
+      attendanceSummary: attCounts,
+      levels: levels,
+      constants: studentExtraConstants,
+      sessions: sessionEntries
+    };
+  });
+
+  return {
+    language: lang === 'en' ? 'en' : 'ar',
+    reportScope: ownerType === 'student' ? 'student' : 'group',
+    year: year,
+    month: month,
+    monthName: monthLabel,
+    groupNameWithCode: groupName,
+    cleanGroupName: cleanGroupName(groupName),
+    subjects: subjSummary.label,
+    subjectFlags: subjSummary.flags,
+    totalDurationMinutes: totalMins,
+    totalDurationFormatted: durText,
+    totalSessionsCount: targetSessions.length,
+    references: refs,
+    schedule: scheduleSummary,
+    groupConstants: groupExtraConstants,
+    students: studentsPayload
+  };
+}
+
+function _extractAiReportString(parsed){
+  if (typeof parsed === 'string') {
+    return parsed.trim() || null;
+  }
+  if (parsed && typeof parsed === 'object') {
+    var candidate = parsed.report || parsed.text || parsed.monthlyReport || parsed.content || '';
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return null;
+}
+
 export function generateMonthlyDraft(ownerType, ownerId, year, month){
   var targetSessions = data.sessions.filter(function(s){
     if(!s.date) return false;
-    var y = parseInt(s.date.slice(0,4)); var m = parseInt(s.date.slice(5,7));
+    var y = parseInt(s.date.slice(0,4), 10); var m = parseInt(s.date.slice(5,7), 10);
     return y === year && m === month && (ownerType === 'group' ? s.groupId === ownerId : (s.studentIds||[]).indexOf(ownerId) !== -1);
   });
   targetSessions.sort(function(a,b){ return a.date.localeCompare(b.date); });
   if(targetSessions.length === 0) return "لا توجد حصص مسجلة في هذا الشهر.";
-  var totalMins = targetSessions.reduce(function(sum, s){ return sum + (parseInt(s.duration) || 0); }, 0);
+  var totalMins = targetSessions.reduce(function(sum, s){ return sum + (parseInt(s.duration, 10) || 0); }, 0);
   var durText = durationToWords(totalMins);
-  var groupName = ""; var teacherName = data.settings.teacherName || ""; var targetStudents = []; var gidC = null;
+  var groupName = ""; var teacherName = (data.settings && data.settings.teacherName) || ""; var targetStudents = []; var gidC = null;
   if(ownerType === 'group'){
     var g = data.groups.find(function(x){ return x.id === ownerId; });
     groupName = g ? g.name : ''; gidC = ownerId;
     targetStudents = data.students.filter(function(s){ return s.groupId === ownerId && targetSessions.some(function(ts){ return (ts.studentIds||[]).indexOf(s.id) !== -1; }); });
   } else {
     var s = data.students.find(function(x){ return x.id === ownerId; });
-    var g = data.groups.find(function(x){ return x.id === s.groupId; });
-    groupName = g ? g.name : ''; gidC = g ? g.id : null;
-    targetStudents = [s];
+    var gSingle = s ? data.groups.find(function(x){ return x.id === s.groupId; }) : null;
+    groupName = gSingle ? gSingle.name : ''; gidC = gSingle ? gSingle.id : null;
+    targetStudents = s ? [s] : [];
   }
-  var getConstantFn = window.getConstant || function(type, id, key, fallback){ return fallback; };
-  var refs = gidC ? getConstantFn('group', gidC, 'المراجع', 'القرآن الكريم - منهج اللغة العربية') : 'القرآن الكريم - منهج اللغة العربية';
-  var familyTimes = gidC ? getConstantFn('group', gidC, 'مواعيد الأسرة', '[أضف المواعيد هنا]') : '[أضف المواعيد هنا]';
+  var getConstantFn = (typeof window !== 'undefined' && window.getConstant) || function(type, id, key, fallback){ return fallback; };
+  var subjSummary = _collectMonthlySubjectSummary(targetSessions, 'ar');
+  var refs = gidC ? getConstantFn('group', gidC, 'المراجع', subjSummary.label) : subjSummary.label;
+  var familyConst = gidC ? getConstantFn('group', gidC, 'مواعيد الأسرة', '') : '';
+  var groupObj = gidC ? data.groups.find(function(x){ return x.id === gidC; }) : null;
+  var schedSummary = _extractMonthlyScheduleSummary(groupObj, year, month, 'ar', familyConst);
+  var familyTimes = schedSummary.summaryText || '[أضف المواعيد هنا]';
+
   var draft = '📋 التقرير الشهري\n\n';
-  draft += '🔹 اسم الجروب: [ ' + cleanGroupName(groupName) + ' ]\n';
+  draft += '🔹 اسم الجروب: [ ' + (groupName || cleanGroupName(groupName)) + ' ]\n';
   if(ownerType === 'student' && targetStudents.length > 0) draft += (targetStudents[0].gender === 'female' ? '🔹 اسم الطالبة: [ ' : '🔹 اسم الطالب: [ ') + targetStudents[0].name + ' ]\n';
-  draft += '🔹 المادة: [ القرآن الكريم واللغة العربية ]\n';
+  draft += '🔹 المادة: [ ' + subjSummary.label + ' ]\n';
   draft += '🔹 عدد الساعات: [ ' + durText + ' ]\n';
   draft += '🔹 المراجع: [ ' + refs + ' ]\n\n';
   draft += '📖 ما تم دراسته خلال الشهر :\n\n';
@@ -733,21 +1088,11 @@ export function generateMonthlyDraft(ownerType, ownerId, year, month){
   return draft;
 }
 
-export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month, lang){
-  if(lang !== 'en') return generateMonthlyDraft(ownerType, ownerId, year, month);
-
+async function _generateLocalEnglishMonthlyDraft(ownerType, ownerId, year, month, targetSessions, allowOnlineTranslate){
   var t = REPORT_I18N.en;
-  var targetSessions = data.sessions.filter(function(s){
-    if(!s.date) return false;
-    var y = parseInt(s.date.slice(0,4)); var m = parseInt(s.date.slice(5,7));
-    return y === year && m === month && (ownerType === 'group' ? s.groupId === ownerId : (s.studentIds||[]).indexOf(ownerId) !== -1);
-  });
-  targetSessions.sort(function(a,b){ return a.date.localeCompare(b.date); });
-  if(targetSessions.length === 0) return 'No sessions recorded for this month.';
-
-  var totalMins = targetSessions.reduce(function(sum, s){ return sum + (parseInt(s.duration) || 0); }, 0);
+  var totalMins = targetSessions.reduce(function(sum, s){ return sum + (parseInt(s.duration, 10) || 0); }, 0);
   var durText = translateDuration(totalMins, 'en');
-  var groupName = ''; var teacherName = data.settings.teacherName || ''; var targetStudents = []; var gidC = null;
+  var groupName = ''; var teacherName = (data.settings && data.settings.teacherName) || ''; var targetStudents = []; var gidC = null;
   if(ownerType === 'group'){
     var g = data.groups.find(function(x){ return x.id === ownerId; });
     groupName = g ? g.name : ''; gidC = ownerId;
@@ -759,17 +1104,19 @@ export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month,
     targetStudents = stSingle ? [stSingle] : [];
   }
 
-  var getConstantFn = window.getConstant || function(type, id, key, fallback){ return fallback; };
-  var refs = gidC ? getConstantFn('group', gidC, 'المراجع', 'القرآن الكريم - منهج اللغة العربية') : 'القرآن الكريم - منهج اللغة العربية';
+  var getConstantFn = (typeof window !== 'undefined' && window.getConstant) || function(type, id, key, fallback){ return fallback; };
+  var subjSummary = _collectMonthlySubjectSummary(targetSessions, 'en');
+  var refs = gidC ? getConstantFn('group', gidC, 'المراجع', '') : '';
   var familyTimes = gidC ? getConstantFn('group', gidC, 'مواعيد الأسرة', '') : '';
   var groupObj = gidC ? data.groups.find(function(x){ return x.id === gidC; }) : null;
+  var schedSummary = _extractMonthlyScheduleSummary(groupObj, year, month, 'en', familyTimes);
   var groupExtraConstants = (groupObj && groupObj.constants)
     ? groupObj.constants.filter(function(c){ return c.key && c.value && normalize(c.key) !== 'المراجع' && normalize(c.key) !== 'مواعيد الأسرة'; })
     : [];
 
-  var cleanGrp = cleanGroupName(groupName);
+  var rawGrpName = groupName || cleanGroupName(groupName);
   var stringsToTranslate = [];
-  if(cleanGrp) stringsToTranslate.push(cleanGrp);
+  if(rawGrpName) stringsToTranslate.push(rawGrpName);
   if(teacherName.trim()) stringsToTranslate.push(teacherName.trim());
   if(refs && refs !== 'القرآن الكريم - منهج اللغة العربية') stringsToTranslate.push(refs);
   if(familyTimes && familyTimes !== '[أضف المواعيد هنا]') stringsToTranslate.push(familyTimes);
@@ -835,16 +1182,19 @@ export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month,
     return { st: st, qi: qi, ai: ai, ii: ii, sc: sc };
   });
 
-  var res = await translateTextsOnline(stringsToTranslate, 'en');
-  var map = res.map || {};
+  var map = {};
+  if (allowOnlineTranslate) {
+    var res = await translateTextsOnline(stringsToTranslate, 'en');
+    map = (res && res.map) || {};
+  }
 
-  var grpEn = cleanGrp ? (map[cleanGrp] || cleanGrp) : '';
-  var refsEn = (refs === 'القرآن الكريم - منهج اللغة العربية')
-    ? (t.quran + ' - ' + t.arabic + ' Curriculum')
+  var grpEn = rawGrpName ? (map[rawGrpName] || rawGrpName) : '';
+  var refsEn = (!refs || refs === 'القرآن الكريم - منهج اللغة العربية')
+    ? (subjSummary.label + ' Curriculum')
     : (map[refs.trim()] || refs);
-  var familyEn = (!familyTimes || familyTimes === '[أضف المواعيد هنا]')
-    ? '[Add schedule here]'
-    : (map[familyTimes.trim()] || familyTimes);
+  var familyEn = schedSummary.summaryText
+    ? (familyTimes && map[familyTimes.trim()] ? schedSummary.summaryText.replace(familyTimes.trim(), map[familyTimes.trim()]) : schedSummary.summaryText)
+    : '[Add schedule here]';
 
   var draft = '📋 ' + t.monthlyReportTitle + '\n\n';
   draft += '🔹 ' + t.group + ': [ ' + grpEn + ' ]\n';
@@ -852,7 +1202,7 @@ export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month,
     var st0Name = map[targetStudents[0].name.trim()] || targetStudents[0].name;
     draft += '🔹 ' + t.studentName + ': [ ' + st0Name + ' ]\n';
   }
-  draft += '🔹 ' + t.subject + ': [ ' + t.quran + ' & ' + t.arabic + ' ]\n';
+  draft += '🔹 ' + t.subject + ': [ ' + subjSummary.label + ' ]\n';
   draft += '🔹 ' + t.hoursCount + ': [ ' + durText + ' ]\n';
   draft += '🔹 ' + t.references + ': [ ' + refsEn + ' ]\n\n';
   draft += '📖 ' + t.studiedDuringMonth + ':\n\n';
@@ -899,6 +1249,44 @@ export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month,
   return draft;
 }
 
+export async function generateMonthlyDraftAsync(ownerType, ownerId, year, month, lang){
+  var targetLang = (lang === 'en') ? 'en' : 'ar';
+  var sessions = Array.isArray(data && data.sessions) ? data.sessions : [];
+  var targetSessions = sessions.filter(function(s){
+    if(!s || !s.date) return false;
+    var y = parseInt(s.date.slice(0,4), 10);
+    var m = parseInt(s.date.slice(5,7), 10);
+    return y === year && m === month && (ownerType === 'group' ? s.groupId === ownerId : (s.studentIds||[]).indexOf(ownerId) !== -1);
+  });
+  targetSessions.sort(function(a,b){ return a.date.localeCompare(b.date); });
+  if(targetSessions.length === 0){
+    return targetLang === 'en' ? 'No sessions recorded for this month.' : 'لا توجد حصص مسجلة في هذا الشهر.';
+  }
+
+  var apiKey = (data && data.settings && data.settings.geminiApiKey ? String(data.settings.geminiApiKey) : '').trim();
+  var isOnline = (typeof navigator === 'undefined') ? true : (navigator.onLine !== false);
+  var aiAttemptedAndFailed = false;
+
+  if (apiKey && isOnline) {
+    try {
+      var payload = _collectMonthlyAiPayload(ownerType, ownerId, year, month, targetLang, targetSessions);
+      var prompt = buildMonthlyReportPrompt(payload, targetLang);
+      var parsed = await _callGeminiGenerateJson(apiKey, prompt);
+      var aiReport = _extractAiReportString(parsed);
+      if (aiReport) return aiReport;
+      aiAttemptedAndFailed = true;
+    } catch (err) {
+      aiAttemptedAndFailed = true;
+      console.warn('AI monthly report generation failed, falling back to local draft:', err);
+    }
+  }
+
+  if (targetLang === 'en') {
+    return _generateLocalEnglishMonthlyDraft(ownerType, ownerId, year, month, targetSessions, !aiAttemptedAndFailed);
+  }
+  return generateMonthlyDraft(ownerType, ownerId, year, month);
+}
+
 if (typeof window !== 'undefined') {
   Object.assign(window, {
     buildQuranSection,
@@ -913,6 +1301,9 @@ if (typeof window !== 'undefined') {
     getActiveSuffixes,
     getActiveFullTexts,
     parseEditedReportForStudent,
+    _extractMonthlyScheduleSummary,
+    _collectMonthlySubjectSummary,
+    _collectMonthlyAiPayload,
     generateMonthlyDraft,
     generateMonthlyDraftAsync,
     exportToWordFromState,
