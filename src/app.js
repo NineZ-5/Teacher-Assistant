@@ -1573,6 +1573,85 @@ export function showSaveSuccess(btn){
   }, 1800);
 }
 
+export function normalizeArabicMatch(str){
+  return String(str || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .toLowerCase();
+}
+
+export function stripGroupCodeForMatch(name){
+  if (!name) return '';
+  var s = String(name).trim();
+  var prev;
+  do {
+    prev = s;
+    s = s
+      .replace(/^\s*\(\s*\d+\s*\)\s*[-–—:|]*\s*/, '')
+      .replace(/^\s*\d+\s*[-–—:|]+\s*/, '')
+      .replace(/^\s*#?\d{2,}\s+(?=\S)/, '')
+      .replace(/\s*[-–—:|]*\s*\(\s*\d+\s*\)\s*$/, '')
+      .replace(/\s*[-–—:|]+\s*\d+\s*$/, '')
+      .replace(/^(.+?)\s+#?\d{2,}\s*$/, '$1')
+      .trim();
+  } while (s !== prev);
+  return s;
+}
+
+export function findGroupSmart(rawGroupName){
+  if (!rawGroupName || !data || !Array.isArray(data.groups)) return null;
+  var raw = String(rawGroupName).trim();
+  if (!raw) return null;
+
+  var exactNorm = normalize(raw);
+  var exact = data.groups.find(function(g){ return normalize(g.name) === exactNorm; });
+  if (exact) return exact;
+
+  var arNorm = normalizeArabicMatch(raw);
+  var arMatch = data.groups.find(function(g){ return normalizeArabicMatch(g.name) === arNorm; });
+  if (arMatch) return arMatch;
+
+  var strippedTarget = normalizeArabicMatch(stripGroupCodeForMatch(raw));
+  if (!strippedTarget) return null;
+
+  return data.groups.find(function(g){
+    var gStripped = normalizeArabicMatch(stripGroupCodeForMatch(g.name));
+    return Boolean(gStripped) && gStripped === strippedTarget;
+  }) || null;
+}
+
+export function findStudentInGroupSmart(grp, rawStudentName){
+  if (!grp || !rawStudentName || !data || !Array.isArray(data.students)) return null;
+  var raw = String(rawStudentName).trim();
+  if (!raw) return null;
+
+  var groupStudents = data.students.filter(function(s){ return s.groupId === grp.id; });
+  if (!groupStudents.length) return null;
+
+  var exactNorm = normalize(raw);
+  var exact = groupStudents.find(function(s){ return normalize(s.name) === exactNorm; });
+  if (exact) return exact;
+
+  var targetNorm = normalizeArabicMatch(raw);
+  var arExact = groupStudents.find(function(s){ return normalizeArabicMatch(s.name) === targetNorm; });
+  if (arExact) return arExact;
+
+  if (targetNorm.length < 2) return null;
+
+  var partialMatches = groupStudents.filter(function(s){
+    var stuNorm = normalizeArabicMatch(s.name);
+    if (!stuNorm || stuNorm.length < 2) return false;
+    return targetNorm.indexOf(stuNorm) !== -1 || stuNorm.indexOf(targetNorm) !== -1;
+  });
+  if (partialMatches.length === 1) return partialMatches[0];
+
+  return null;
+}
+
 export async function resolveFormOrReportContext(reportText){
   var txt = String(reportText || '').trim();
   if (!txt) return null;
@@ -1653,31 +1732,57 @@ export async function resolveFormOrReportContext(reportText){
     p = (resFull && resFull.parsed) ? resFull.parsed : off;
   }
 
-  var parsedGroupNorm = normalize(p.group || '');
-  var formGroupNorm = normalize(formGroup);
-  var formGroupCleanNorm = normalize(cleanGroupName(formGroup));
-  var groupMismatch = Boolean(
-    parsedGroupNorm &&
-    hasFormGroup &&
-    parsedGroupNorm !== formGroupNorm &&
-    parsedGroupNorm !== formGroupCleanNorm
+  var parsedGroupAr = normalizeArabicMatch(p.group || '');
+  var parsedGroupStripped = normalizeArabicMatch(stripGroupCodeForMatch(p.group || ''));
+  var formGroupAr = normalizeArabicMatch(formGroup);
+  var formGroupCleanAr = normalizeArabicMatch(cleanGroupName(formGroup));
+  var formGroupStripped = normalizeArabicMatch(stripGroupCodeForMatch(formGroup));
+  var groupMatches = (
+    parsedGroupAr === formGroupAr ||
+    parsedGroupAr === formGroupCleanAr ||
+    (Boolean(parsedGroupStripped) && Boolean(formGroupStripped) && parsedGroupStripped === formGroupStripped)
   );
+  var groupMismatch = Boolean(parsedGroupAr && hasFormGroup && !groupMatches);
 
-  var parsedStudentNorms = (p.students || []).map(function(s){ return normalize(s.name || ''); }).filter(Boolean);
-  var formStudentNorms = formStudentNames.map(function(n){ return normalize(n); }).filter(Boolean);
+  var parsedStudentNames = (p.students || []).map(function(s){ return String(s.name || '').trim(); }).filter(Boolean);
+  var formStudentAr = formStudentNames.map(function(n){ return normalizeArabicMatch(n); }).filter(Boolean);
+  var matchedGrpForCompare = (!groupMismatch) ? findGroupSmart(formGroup || p.group) : null;
   var studentsMismatch = false;
-  if (parsedStudentNorms.length > 0 && hasFormStudents) {
-    if (parsedStudentNorms.length !== formStudentNorms.length) {
+  if (parsedStudentNames.length > 0 && hasFormStudents) {
+    if (parsedStudentNames.length !== formStudentAr.length) {
       studentsMismatch = true;
     } else {
-      for (var idx = 0; idx < parsedStudentNorms.length; idx++) {
-        if (formStudentNorms.indexOf(parsedStudentNorms[idx]) === -1) {
+      var usedFormIdx = {};
+      for (var idx = 0; idx < parsedStudentNames.length; idx++) {
+        var pStuRaw = parsedStudentNames[idx];
+        var pStuAr = normalizeArabicMatch(pStuRaw);
+        var foundIdx = -1;
+        for (var fIdx = 0; fIdx < formStudentAr.length; fIdx++) {
+          if (!usedFormIdx[fIdx] && formStudentAr[fIdx] === pStuAr) {
+            foundIdx = fIdx;
+            break;
+          }
+        }
+        if (foundIdx === -1 && matchedGrpForCompare) {
+          var smartMatchStu = findStudentInGroupSmart(matchedGrpForCompare, pStuRaw);
+          if (smartMatchStu) {
+            var smartAr = normalizeArabicMatch(smartMatchStu.name);
+            for (var fIdx2 = 0; fIdx2 < formStudentAr.length; fIdx2++) {
+              if (!usedFormIdx[fIdx2] && formStudentAr[fIdx2] === smartAr) {
+                foundIdx = fIdx2;
+                break;
+              }
+            }
+          }
+        }
+        if (foundIdx === -1) {
           studentsMismatch = true;
           break;
         }
+        usedFormIdx[foundIdx] = true;
       }
     }
-  } else if (parsedStudentNorms.length > 0 && !hasFormStudents) {
+  } else if (parsedStudentNames.length > 0 && !hasFormStudents) {
     studentsMismatch = true;
   }
 
@@ -1700,8 +1805,7 @@ export async function saveSession(btn){
     var extracted = await resolveFormOrReportContext(rawReportVal);
     var state = extracted || collectFormState();
     if(!state.group || !state.group.trim()){ showNotify('أدخل اسم المجموعة'); return; }
-    var gName = normalize(state.group);
-    var group = data.groups.find(function(g){ return normalize(g.name) === gName; });
+    var group = findGroupSmart(state.group);
 
     var ctx = (group && _currentLessonContext && _currentLessonContext.groupId === group.id)
       ? _currentLessonContext
@@ -1755,7 +1859,7 @@ export async function saveSession(btn){
     state.students.forEach(function(st){
       var nm = normalize(st.name);
       if(!nm) return;
-      var student = data.students.find(function(x){ return x.groupId === group.id && normalize(x.name) === nm; });
+      var student = findStudentInGroupSmart(group, st.name);
       if(!student){
         student = {id: genId(), name: st.name.trim(), groupId: group.id, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: st.gender || 'male'};
         data.students.push(student);
@@ -1799,14 +1903,14 @@ export async function shareReportWhatsApp(){
   var txt = (out && out.value) ? out.value : (so ? so.value : '');
   if(!txt || !txt.trim()){ showNotify('أنشئ التقرير أولاً'); return; }
   var extracted = await resolveFormOrReportContext(txt);
-  var grpName = extracted ? normalize(extracted.group || '') : normalize(document.getElementById('groupName').value);
-  var grp = data.groups.find(function(g){ return normalize(g.name) === grpName; });
+  var rawGrpName = extracted ? (extracted.group || '') : (document.getElementById('groupName') ? document.getElementById('groupName').value : '');
+  var grp = findGroupSmart(rawGrpName);
   var studentsWithPhone = [];
   if (extracted) {
     (extracted.students || []).forEach(function(st){
       var sName = (st.name || '').trim();
       if (!sName || st.attendance !== 'present') return;
-      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var s = findStudentInGroupSmart(grp, sName);
       if (s && s.phone && s.phone.trim()) studentsWithPhone.push({ name: s.name, phone: s.phone.trim() });
     });
   } else {
@@ -1814,7 +1918,7 @@ export async function shareReportWhatsApp(){
       var sName = (card.querySelector('.student-name').value || '').trim();
       var att = card.querySelector('.student-attendance').value;
       if (!sName || att !== 'present') return;
-      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var s = findStudentInGroupSmart(grp, sName);
       if (s && s.phone && s.phone.trim()) studentsWithPhone.push({ name: s.name, phone: s.phone.trim() });
     });
   }
@@ -1835,14 +1939,14 @@ export async function shareReportTelegram(){
   var txt = (out && out.value) ? out.value : (so ? so.value : '');
   if(!txt || !txt.trim()){ showNotify('أنشئ التقرير أولاً'); return; }
   var extracted = await resolveFormOrReportContext(txt);
-  var grpName = extracted ? normalize(extracted.group || '') : normalize(document.getElementById('groupName').value);
-  var grp = data.groups.find(function(g){ return normalize(g.name) === grpName; });
+  var rawGrpName = extracted ? (extracted.group || '') : (document.getElementById('groupName') ? document.getElementById('groupName').value : '');
+  var grp = findGroupSmart(rawGrpName);
   var studentsWithPhone = [];
   if (extracted) {
     (extracted.students || []).forEach(function(st){
       var sName = (st.name || '').trim();
       if (!sName || st.attendance !== 'present') return;
-      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var s = findStudentInGroupSmart(grp, sName);
       var contactInfo = s ? (s.telegram || s.phone) : '';
       if (s && contactInfo && contactInfo.trim()) studentsWithPhone.push({ name: s.name, phone: contactInfo.trim() });
     });
@@ -1851,7 +1955,7 @@ export async function shareReportTelegram(){
       var sName = (card.querySelector('.student-name').value || '').trim();
       var att = card.querySelector('.student-attendance').value;
       if (!sName || att !== 'present') return;
-      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var s = findStudentInGroupSmart(grp, sName);
       var contactInfo = s ? (s.telegram || s.phone) : '';
       if (s && contactInfo && contactInfo.trim()) studentsWithPhone.push({ name: s.name, phone: contactInfo.trim() });
     });
@@ -6187,6 +6291,10 @@ if (typeof window !== 'undefined') {
   renderAttachmentsUI,
   handleAttachmentUpload,
   showSaveSuccess,
+  normalizeArabicMatch,
+  stripGroupCodeForMatch,
+  findGroupSmart,
+  findStudentInGroupSmart,
   resolveFormOrReportContext,
   saveSession,
   shareReportWhatsApp,
