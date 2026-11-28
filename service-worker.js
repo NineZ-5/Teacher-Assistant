@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quran-reports-v3.2';
+const CACHE_NAME = 'quran-reports-v3.3';
 const ASSETS = [
   './',
   './index.html',
