@@ -3408,10 +3408,22 @@ export async function generateAndOpenMonthlyDraft(ownerType, ownerId, lang){
   if(!month || !year) return;
   var ex = data.monthlyReports.find(function(r){ return r.ownerType === ownerType && r.ownerId === ownerId && r.year === year && r.month === month; });
   if(ex){ if(!confirm('يوجد تقرير محفوظ. فتحه للتعديل؟')) return; openEditMonthlyReport(ex.id); return; }
-  if(lang === 'en') showNotify('⏳ جاري توليد التقرير الشهري بالإنجليزية...');
-  var draft = await generateMonthlyDraftAsync(ownerType, ownerId, year, month, lang);
-  var dirAttr = lang === 'en' ? 'ltr' : 'rtl';
-  openGenericModal('مسودة التقرير الشهري', '<textarea id="monthlyDraftText" dir="'+dirAttr+'" style="min-height:400px;height:50vh;resize:vertical;font-family:\'IBM Plex Sans Arabic\',monospace;line-height:1.7">'+escapeHtml(draft)+'</textarea>', '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="saveNewMonthlyReport(\''+ownerType+'\', \''+ownerId+'\', '+year+', '+month+')">' + svgIcon('save', 14) + ' حفظ</button>');
+  var hasAiKey = !!(data.settings && data.settings.geminiApiKey && String(data.settings.geminiApiKey).trim());
+  var isOnline = (typeof navigator === 'undefined') ? true : (navigator.onLine !== false);
+  var modalBtns = document.querySelectorAll('button[onclick*="generateAndOpenMonthlyDraft"]');
+  modalBtns.forEach(function(b){ b.disabled = true; });
+  if(hasAiKey && isOnline){
+    showNotify('⏳ جاري توليد التقرير الشهري...');
+  } else if(lang === 'en'){
+    showNotify('⏳ جاري توليد التقرير الشهري بالإنجليزية...');
+  }
+  try {
+    var draft = await generateMonthlyDraftAsync(ownerType, ownerId, year, month, lang);
+    var dirAttr = lang === 'en' ? 'ltr' : 'rtl';
+    openGenericModal('مسودة التقرير الشهري', '<textarea id="monthlyDraftText" dir="'+dirAttr+'" style="min-height:400px;height:50vh;resize:vertical;font-family:\'IBM Plex Sans Arabic\',monospace;line-height:1.7">'+escapeHtml(draft)+'</textarea>', '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="saveNewMonthlyReport(\''+ownerType+'\', \''+ownerId+'\', '+year+', '+month+')">' + svgIcon('save', 14) + ' حفظ</button>');
+  } finally {
+    modalBtns.forEach(function(b){ b.disabled = false; });
+  }
 }
 
 export async function generateMonthlyDraftFromTab(lang){
@@ -3421,8 +3433,14 @@ export async function generateMonthlyDraftFromTab(lang){
   var year = parseInt(document.getElementById('monthlyYearInput').value);
   if(!groupId) return showNotify('اختر المجموعة');
   var btnEn = document.getElementById('btnGenMonthlyEn');
-  if(lang === 'en'){
-    if(btnEn) btnEn.disabled = true;
+  var btnAr = document.querySelector('button[onclick*="generateMonthlyDraftFromTab(\'ar\')"]');
+  var hasAiKey = !!(data.settings && data.settings.geminiApiKey && String(data.settings.geminiApiKey).trim());
+  var isOnline = (typeof navigator === 'undefined') ? true : (navigator.onLine !== false);
+  if(btnAr) btnAr.disabled = true;
+  if(btnEn) btnEn.disabled = true;
+  if(hasAiKey && isOnline){
+    showNotify('⏳ جاري توليد التقرير الشهري...');
+  } else if(lang === 'en'){
     showNotify('⏳ جاري توليد التقرير الشهري بالإنجليزية...');
   }
   try {
@@ -3433,8 +3451,13 @@ export async function generateMonthlyDraftFromTab(lang){
       ta.dir = (lang === 'en') ? 'ltr' : 'rtl';
     }
     document.getElementById('monthlyTabDraftContainer').style.display = 'block';
-    if(lang === 'en') showNotify('✅ تم توليد التقرير الشهري بالإنجليزية');
+    if(hasAiKey && isOnline){
+      showNotify(lang === 'en' ? '✅ تم توليد التقرير الشهري بالإنجليزية' : '✅ تم توليد التقرير الشهري');
+    } else if(lang === 'en'){
+      showNotify('✅ تم توليد التقرير الشهري بالإنجليزية');
+    }
   } finally {
+    if(btnAr) btnAr.disabled = false;
     if(btnEn) btnEn.disabled = false;
   }
 }
