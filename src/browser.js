@@ -372,6 +372,15 @@ export function openLessonLink(url){
     return;
   }
 
+  var isElectron = typeof navigator !== 'undefined' && navigator.userAgent.indexOf('Electron') !== -1;
+  if (isElectron){
+    showNotify((conf.platform === 'meet' || conf.platform === 'teams')
+      ? ('فتح ' + conf.name + ' في المتصفح الخارجي...')
+      : ('محاولة فتح ' + conf.name + '...'));
+    try { window.open(conf.platform === 'meet' || conf.platform === 'teams' ? url : conf.deepLink, '_blank'); } catch(e){}
+    return;
+  }
+
   if (conf.platform === 'meet' || conf.platform === 'teams'){
     showNotify('فتح ' + conf.name + ' في المتصفح الخارجي...');
     try { window.open(url, '_blank', 'noopener'); } catch(e){}

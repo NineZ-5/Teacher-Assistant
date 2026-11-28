@@ -1729,7 +1729,8 @@ export function doShareCurrentReportTelegram(phone){
 export function doShareTelegram(text, phone){
   if (!text || !text.trim()){ showNotify('لا يوجد تقرير'); return; }
   var encodedText = encodeURIComponent(text);
-  
+  var isElectron = typeof navigator !== 'undefined' && navigator.userAgent.indexOf('Electron') !== -1;
+
   if (phone && phone.trim()) {
     var contact = phone.trim();
     // رابط عميق لفتح محادثة المستخدم مباشرة
@@ -1739,15 +1740,26 @@ export function doShareTelegram(text, phone){
     } else {
       url += 'phone=' + contact.replace(/[^0-9]/g, '');
     }
-    
+
     // بسبب قيود تيليجرام الأمنية، لا يمكن تمرير النص في رابط المحادثة المباشرة
     // لذلك ننسخ النص ليقوم المستخدم بلصقه (هذا أفضل حل ممكن تقنياً)
-    if(navigator.clipboard) navigator.clipboard.writeText(text);
-    window.location.href = url;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function(){});
+    }
+    if (isElectron) {
+      window.open(url, '_blank');
+    } else {
+      window.location.href = url;
+    }
     showNotify('تم فتح المحادثة ونسخ التقرير — الصقه في المحادثة');
   } else {
     // رابط عميق لفتح تيليجرام ومشاركة النص مع أي شخص (اختيار المحادثة)
-    window.location.href = 'tg://msg_url?text=' + encodedText;
+    var msgUrl = 'tg://msg_url?text=' + encodedText;
+    if (isElectron) {
+      window.open(msgUrl, '_blank');
+    } else {
+      window.location.href = msgUrl;
+    }
   }
 }
 
@@ -1762,14 +1774,20 @@ export function doShare(text, phone){
   if (!text || !text.trim()){ showNotify('لا يوجد تقرير'); return; }
   var cleanPhone = phone ? phone.replace(/[^0-9]/g, '') : '';
   var encodedText = encodeURIComponent(text);
-  
+  var isElectron = typeof navigator !== 'undefined' && navigator.userAgent.indexOf('Electron') !== -1;
+
   // رابط عميق لفتح تطبيق واتساب مباشرة دون المرور بالمتصفح
-  var url = cleanPhone 
-    ? 'whatsapp://send?phone=' + cleanPhone + '&text=' + encodedText 
+  var url = cleanPhone
+    ? 'whatsapp://send?phone=' + cleanPhone + '&text=' + encodedText
     : 'whatsapp://send?text=' + encodedText;
-    
-  // التوجيه المباشر لنظام الهاتف لفتح التطبيق
-  window.location.href = url;
+
+  // في Electron نفتح الرابط عبر نافذة جديدة ليتولى shell.openExternal تشغيله دون إغلاق الصفحة
+  if (isElectron) {
+    window.open(url, '_blank');
+  } else {
+    // التوجيه المباشر لنظام الهاتف لفتح التطبيق
+    window.location.href = url;
+  }
 }
 
 export function copyReport(){
@@ -5537,6 +5555,8 @@ export function showKeyboardShortcuts(){
 
 /* ═══════════════ BEFOREUNLOAD ═══════════════ */
 window.addEventListener('beforeunload', function(e){
+  var isElectron = typeof navigator !== 'undefined' && navigator.userAgent.indexOf('Electron') !== -1;
+  if (isElectron) return;
   if (_draftUnsaved){
     e.preventDefault();
     e.returnValue = '';
