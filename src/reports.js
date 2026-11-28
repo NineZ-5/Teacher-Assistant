@@ -635,6 +635,396 @@ export function parseEditedReportForStudent(report, studentName){
   return { studyItems: items };
 }
 
+function _toAsciiDigits(str){
+  return String(str || '')
+    .replace(/[٠-٩]/g, function(d){ return String(d.charCodeAt(0) - 0x0660); })
+    .replace(/[۰-۹]/g, function(d){ return String(d.charCodeAt(0) - 0x06F0); });
+}
+
+export function parseDurationMinutes(durText){
+  if (durText === null || typeof durText === 'undefined') return 0;
+  var s = _toAsciiDigits(String(durText)).trim().toLowerCase();
+  if (!s) return 0;
+
+  var parenMin = s.match(/\(\s*(\d+)\s*(?:دقيقة|دقائق|د|minutes?|mins?|min)\s*\)/i);
+  if (parenMin) return parseInt(parenMin[1], 10) || 0;
+
+  if (/^\d+$/.test(s)) return parseInt(s, 10) || 0;
+
+  var total = 0;
+  var consumedHours = false;
+
+  // English hours: e.g. "1.5 hours", "1 hour", "2 hrs"
+  var enHourMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr)\b/i);
+  if (enHourMatch) {
+    total += Math.round(parseFloat(enHourMatch[1]) * 60);
+    consumedHours = true;
+  }
+
+  // Arabic numeric hours: e.g. "2 ساعة", "3 ساعات", "1.5 ساعة"
+  if (!consumedHours) {
+    var arNumHourMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:ساعات|ساعة)/);
+    if (arNumHourMatch) {
+      total += Math.round(parseFloat(arNumHourMatch[1]) * 60);
+      consumedHours = true;
+    }
+  }
+
+  // Arabic fractional standalone (before checking plain "ساعة")
+  if (!consumedHours) {
+    if (/(?:ثلاثة|ثلاث)\s*(?:أرباع|ارباع)\s*(?:ال)?ساعة/.test(s)) {
+      total += 45;
+      consumedHours = true;
+    } else if (/(?:^|\s)نصف\s*(?:ال)?ساعة/.test(s) || /(?:^|\s)نص\s*(?:ال)?ساعة/.test(s)) {
+      total += 30;
+      consumedHours = true;
+    } else if (/(?:^|\s)ربع\s*(?:ال)?ساعة/.test(s)) {
+      total += 15;
+      consumedHours = true;
+    } else if (/(?:^|\s)ثلث\s*(?:ال)?ساعة/.test(s)) {
+      total += 20;
+      consumedHours = true;
+    }
+  }
+
+  // Arabic word hours
+  if (!consumedHours) {
+    var wordHours = [
+      { re: /ساعتين|ساعتان/, mins: 120 },
+      { re: /ثلاث\s*ساعات|ثلاثه\s*ساعات|ثلاثة\s*ساعات/, mins: 180 },
+      { re: /(?:أربع|اربع|أربعة|اربعة)\s*ساعات/, mins: 240 },
+      { re: /خمس\s*ساعات|خمسة\s*ساعات/, mins: 300 },
+      { re: /ست\s*ساعات|ستة\s*ساعات/, mins: 360 },
+      { re: /ساعة/, mins: 60 }
+    ];
+    for (var w = 0; w < wordHours.length; w++) {
+      if (wordHours[w].re.test(s)) {
+        total += wordHours[w].mins;
+        consumedHours = true;
+        break;
+      }
+    }
+  }
+
+  // Fractional suffixes when hours were already parsed (e.g. "ساعة ونصف", "ساعة وربع", "ساعة إلا ربع")
+  if (consumedHours) {
+    if (/و\s*نصف|ونصف|ونص/.test(s)) total += 30;
+    else if (/و\s*ربع|وربع/.test(s)) total += 15;
+    else if (/و\s*ثلث|وثلث/.test(s)) total += 20;
+    else if (/(?:إلا|الا)\s*ربع/.test(s)) total = Math.max(0, total - 15);
+    else if (/(?:إلا|الا)\s*ثلث/.test(s)) total = Math.max(0, total - 20);
+  }
+
+  // Explicit minutes in Arabic or English
+  var minMatches = s.match(/(\d+)\s*(?:دقيقة|دقائق|د(?:\s|$)|minutes?|mins?|min\b)/gi);
+  if (minMatches) {
+    minMatches.forEach(function(chunk){
+      var m = chunk.match(/(\d+)/);
+      if (m) total += parseInt(m[1], 10) || 0;
+    });
+  }
+
+  return total > 0 ? total : 0;
+}
+
+function _normalizeReportDateToISO(rawDate){
+  if (!rawDate) return '';
+  var s = _toAsciiDigits(String(rawDate)).trim();
+  var iso = s.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (iso) {
+    return iso[1] + '-' + iso[2].padStart(2, '0') + '-' + iso[3].padStart(2, '0');
+  }
+  var dmy = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmy) {
+    return dmy[3] + '-' + dmy[2].padStart(2, '0') + '-' + dmy[1].padStart(2, '0');
+  }
+  return '';
+}
+
+function _normalizeParsedLevel(rawLevel){
+  var clean = String(rawLevel || '').trim();
+  if (!clean) return '';
+  var low = clean.toLowerCase();
+  if (low === 'excellent') return 'ممتاز';
+  if (low === 'very good') return 'جيد جدًّا';
+  if (low === 'good') return 'جيد';
+  if (low === 'acceptable') return 'مقبول';
+  if (low === 'weak') return 'ضعيف';
+  return clean;
+}
+
+function _normalizeParsedAttendance(attRaw){
+  var s = String(attRaw || '').trim();
+  if (!s) return 'present';
+  if (/بعذر|excused/i.test(s)) return 'excused';
+  if (/غائب|غائبة|absent/i.test(s)) return 'absent';
+  if (/حاضر|حاضرة|present|✅/i.test(s)) return 'present';
+  return 'present';
+}
+
+function _detectSubjectsFromReportText(subjectLine, fullText){
+  var subjText = String(subjectLine || '');
+  var source = subjText.trim() ? subjText : String(fullText || '');
+  var quran = /قرآن|قران|quran/i.test(source);
+  var arabic = /عربية|عربى|عربي|arabic/i.test(source);
+  var islamic = /شرعية|إسلامية|اسلامية|فقه|عقيدة|تفسير|حديث|سيرة|islamic/i.test(source);
+
+  if (!quran && !arabic && !islamic && fullText) {
+    quran = /القرآن\s*الكريم|holy\s*quran|سورة/i.test(fullText);
+    arabic = /اللغة\s*العربية|arabic\s*language/i.test(fullText);
+    islamic = /العلوم\s*الشرعية|islamic\s*studies/i.test(fullText);
+  }
+  if (!quran && !arabic && !islamic) {
+    quran = true;
+  }
+
+  var labels = [];
+  if (quran) labels.push('القرآن الكريم');
+  if (arabic) labels.push('اللغة العربية');
+  if (islamic) labels.push('العلوم الشرعية');
+
+  return {
+    subjects: { quran: quran, arabic: arabic, islamic: islamic },
+    subject: labels.join(' و ')
+  };
+}
+
+export function parseLessonReportOffline(text){
+  var raw = String(text || '');
+  var result = {
+    group: '',
+    date: '',
+    lesson: '',
+    duration: 0,
+    teacher: '',
+    subject: '',
+    subjects: { quran: true, arabic: false, islamic: false },
+    students: []
+  };
+  if (!raw.trim()) return result;
+
+  var lines = raw.split(/\r?\n/);
+  var headerStudentsRaw = '';
+  var subjectRaw = '';
+  var students = [];
+  var currentStudent = null;
+
+  function flushStudent(){
+    if (currentStudent && currentStudent.name) {
+      students.push(currentStudent);
+    }
+    currentStudent = null;
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (!line) continue;
+
+    // Student markers: New Arabic/English format ("👤 الطالب: Name | ✅ حاضر", "👤 Student: Name | ✅ Present")
+    var stuNewMatch = line.match(/^(?:👤\s*)?(الطالبة|الطالب|Student)\s*:\s*([^|\n]+?)(?:\s*\|\s*(.+))?$/i);
+    if (stuNewMatch) {
+      var roleWord = stuNewMatch[1];
+      var sName = stuNewMatch[2].trim();
+      var attPart = (stuNewMatch[3] || '').trim();
+      // Distinguish header "الطالب:" before any student section ONLY if followed by separator/block or has pipe
+      flushStudent();
+      var stObj = {
+        name: sName,
+        attendance: _normalizeParsedAttendance(attPart),
+        level: attPart && _normalizeParsedAttendance(attPart) !== 'present' ? '' : 'ممتاز'
+      };
+      if (/^الطالبة$/i.test(roleWord) || /حاضرة|غائبة/.test(attPart)) {
+        stObj.gender = 'female';
+      }
+      currentStudent = stObj;
+      continue;
+    }
+
+    // Old Arabic student section marker: "--- اسم الطالب ---"
+    var stuOldMatch = line.match(/^-{3,}\s*(.+?)\s*-{3,}$/);
+    if (stuOldMatch && stuOldMatch[1].trim()) {
+      flushStudent();
+      currentStudent = {
+        name: stuOldMatch[1].trim(),
+        attendance: 'present',
+        level: 'ممتاز'
+      };
+      continue;
+    }
+
+    // Teacher signature at bottom: "// أ. فلان //" or "👨‍🏫 المعلم: ..." or "👩‍🏫 المعلمة: ..." or "👨🏫 Teacher: ..."
+    var teacherSlashMatch = line.match(/^\/\/\s*(.+?)\s*\/\/$/);
+    if (teacherSlashMatch) {
+      flushStudent();
+      result.teacher = teacherSlashMatch[1].trim();
+      continue;
+    }
+    var teacherMatch = line.match(/^(?:(?:👨|👩)(?:\u200d)?🏫\s*)?(?:المعلمة|المعلم|Teacher)\s*:\s*(.+)$/i);
+    if (teacherMatch) {
+      flushStudent();
+      result.teacher = teacherMatch[1].trim();
+      continue;
+    }
+
+    // Inside a student block
+    if (currentStudent) {
+      var lvlMatch = line.match(/^(?:⭐\s*)?(?:المستوى|Level)\s*:\s*(.+)$/i);
+      if (lvlMatch) {
+        currentStudent.level = _normalizeParsedLevel(lvlMatch[1]);
+        continue;
+      }
+      if (/^❌?\s*(?:غائب\s*بعذر|غائبة\s*بعذر|excused(?:\s*absence)?)/i.test(line)) {
+        currentStudent.attendance = 'excused';
+        continue;
+      }
+      if (/^❌?\s*(?:غائب(?:\s*بدون\s*عذر)?|غائبة(?:\s*بدون\s*عذر)?|absent)/i.test(line)) {
+        currentStudent.attendance = 'absent';
+        continue;
+      }
+      continue;
+    }
+
+    // Header fields
+    var grpMatch = line.match(/^(?:🏫\s*)?(?:اسم\s*(?:الجروب|المجموعة)|المجموعة|الجروب|Group)\s*:\s*(.+)$/i);
+    if (grpMatch && !result.group) {
+      result.group = grpMatch[1].trim();
+      continue;
+    }
+
+    var dateMatch = line.match(/^(?:(?:📅|🗓)\uFE0F?\s*)?(?:التاريخ|Date)\s*:\s*(.+)$/i);
+    if (dateMatch && !result.date) {
+      var normDate = _normalizeReportDateToISO(dateMatch[1]);
+      if (normDate) result.date = normDate;
+      continue;
+    }
+
+    var lessonMatch = line.match(/^(?:📖\s*)?(?:الحصة|Lesson)\s*:\s*(.+)$/i);
+    if (lessonMatch && !result.lesson) {
+      result.lesson = lessonMatch[1].trim();
+      continue;
+    }
+
+    var durMatch = line.match(/^(?:(?:⏱|⏳)\uFE0F?\s*)?(?:مدة\s*الحصة|المدة|Duration)\s*:\s*(.+)$/i);
+    if (durMatch && !result.duration) {
+      result.duration = parseDurationMinutes(durMatch[1]);
+      continue;
+    }
+
+    var subjMatch = line.match(/^(?:📚\s*)?(?:المادة|Subject)\s*:\s*(.+)$/i);
+    if (subjMatch && !subjectRaw) {
+      subjectRaw = subjMatch[1].trim();
+      continue;
+    }
+
+    var headerStuMatch = line.match(/^(?:الطلبة|الطلاب|Students)\s*:\s*(.+)$/i);
+    if (headerStuMatch && !headerStudentsRaw) {
+      headerStudentsRaw = headerStuMatch[1].trim();
+      continue;
+    }
+  }
+  flushStudent();
+
+  if (!students.length && headerStudentsRaw) {
+    headerStudentsRaw.split(/\s*(?:،|,|\sو\s|&|\+)\s*/).forEach(function(n){
+      var clean = n.trim();
+      if (clean) {
+        students.push({ name: clean, attendance: 'present', level: 'ممتاز' });
+      }
+    });
+  }
+
+  var subjInfo = _detectSubjectsFromReportText(subjectRaw, raw);
+  result.subjects = subjInfo.subjects;
+  result.subject = subjInfo.subject || subjectRaw || 'القرآن الكريم';
+  result.students = students;
+
+  return result;
+}
+
+export async function parseLessonReportSmart(text){
+  var raw = String(text || '').trim();
+  var offlineParsed = parseLessonReportOffline(raw);
+  if (!raw) return { parsed: offlineParsed, usedAI: false };
+
+  var isComplete = !!(
+    offlineParsed.group && offlineParsed.group.trim() &&
+    Array.isArray(offlineParsed.students) && offlineParsed.students.length > 0
+  );
+  if (isComplete) {
+    return { parsed: offlineParsed, usedAI: false };
+  }
+
+  var apiKey = (data && data.settings && data.settings.geminiApiKey ? String(data.settings.geminiApiKey) : '').trim();
+  var isOnline = (typeof navigator === 'undefined') ? true : (navigator.onLine !== false);
+  if (!apiKey || !isOnline) {
+    return { parsed: offlineParsed, usedAI: false };
+  }
+
+  var prompt = [
+    'Extract structured lesson session details from the tutoring report text below.',
+    'Return ONLY a valid JSON object matching this exact schema (no markdown, no extra text):',
+    '{ "group": "", "date": "YYYY-MM-DD", "lesson": "", "duration": 0, "teacher": "", "subjects": {"quran": false, "arabic": false, "islamic": false}, "students": [{"name": "", "attendance": "present", "level": ""}] }',
+    '',
+    'Rules:',
+    '- "date" must be ISO YYYY-MM-DD if a date is present, otherwise "".',
+    '- "duration" must be integer minutes (e.g. 60, 90), or 0 if unknown.',
+    '- "attendance" must be strictly one of: "present", "excused", "absent".',
+    '- Detect all mentioned subjects in "subjects" booleans.',
+    '',
+    'Report Text:',
+    raw
+  ].join('\n');
+
+  try {
+    var ai = await callGeminiGenerateJson(apiKey, prompt);
+    if (ai && typeof ai === 'object') {
+      var merged = {
+        group: (typeof ai.group === 'string' && ai.group.trim()) ? ai.group.trim() : offlineParsed.group,
+        date: _normalizeReportDateToISO(ai.date) || offlineParsed.date,
+        lesson: (typeof ai.lesson === 'string' && ai.lesson.trim()) ? ai.lesson.trim() : offlineParsed.lesson,
+        duration: (typeof ai.duration === 'number' && ai.duration > 0) ? Math.round(ai.duration) : (parseDurationMinutes(ai.duration) || offlineParsed.duration),
+        teacher: (typeof ai.teacher === 'string' && ai.teacher.trim()) ? ai.teacher.trim() : offlineParsed.teacher,
+        subjects: offlineParsed.subjects,
+        subject: offlineParsed.subject,
+        students: offlineParsed.students
+      };
+
+      if (ai.subjects && typeof ai.subjects === 'object') {
+        var q = Boolean(ai.subjects.quran || offlineParsed.subjects.quran);
+        var a = Boolean(ai.subjects.arabic || offlineParsed.subjects.arabic);
+        var isl = Boolean(ai.subjects.islamic || offlineParsed.subjects.islamic);
+        if (q || a || isl) {
+          merged.subjects = { quran: q, arabic: a, islamic: isl };
+          var lbls = [];
+          if (q) lbls.push('القرآن الكريم');
+          if (a) lbls.push('اللغة العربية');
+          if (isl) lbls.push('العلوم الشرعية');
+          merged.subject = lbls.join(' و ');
+        }
+      }
+
+      if (Array.isArray(ai.students) && ai.students.length > 0 && (!offlineParsed.students || offlineParsed.students.length === 0)) {
+        merged.students = ai.students
+          .filter(function(st){ return st && st.name && String(st.name).trim(); })
+          .map(function(st){
+            var att = _normalizeParsedAttendance(st.attendance);
+            return {
+              name: String(st.name).trim(),
+              attendance: att,
+              level: _normalizeParsedLevel(st.level) || (att === 'present' ? 'ممتاز' : '')
+            };
+          });
+      }
+
+      return { parsed: merged, usedAI: true };
+    }
+  } catch (err) {
+    console.warn('AI report parsing failed, using offline parse:', err);
+  }
+
+  return { parsed: offlineParsed, usedAI: false };
+}
+
 function _ensure24HourHHMM(timeStr){
   if (!timeStr) return '';
   var parts = String(timeStr).trim().split(':');
@@ -1310,6 +1700,9 @@ if (typeof window !== 'undefined') {
     getActiveSuffixes,
     getActiveFullTexts,
     parseEditedReportForStudent,
+    parseDurationMinutes,
+    parseLessonReportOffline,
+    parseLessonReportSmart,
     getMonthlyScheduleLines,
     generateMonthlyDraft,
     generateMonthlyDraftAsync,

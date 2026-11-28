@@ -125,6 +125,8 @@ import {
   getActiveSuffixes,
   getActiveFullTexts,
   parseEditedReportForStudent,
+  parseLessonReportOffline,
+  parseLessonReportSmart,
   generateMonthlyDraft,
   generateMonthlyDraftAsync,
   exportToWordFromState,
@@ -1571,11 +1573,133 @@ export function showSaveSuccess(btn){
   }, 1800);
 }
 
+export async function resolveFormOrReportContext(reportText){
+  var txt = String(reportText || '').trim();
+  if (!txt) return null;
+
+  var groupInput = document.getElementById('groupName');
+  var formGroup = (groupInput && groupInput.value) ? groupInput.value.trim() : '';
+  var formStudentNames = [];
+  document.querySelectorAll('.student-card .student-name').forEach(function(inp){
+    var v = (inp.value || '').trim();
+    if (v) formStudentNames.push(v);
+  });
+
+  var hasFormGroup = Boolean(formGroup);
+  var hasFormStudents = formStudentNames.length > 0;
+
+  function buildExtractedState(p){
+    var grpNameVal = (p.group && p.group.trim()) ? p.group.trim() : formGroup;
+    var dateInput = document.getElementById('reportDate');
+    var teacherInput = document.getElementById('teacherName');
+    var lessonInput = document.getElementById('lessonOrder');
+    var durInput = document.getElementById('duration');
+
+    var dateVal = (p.date && p.date.trim()) ? p.date.trim() : ((dateInput && dateInput.value) || '');
+    var teacherVal = (p.teacher && p.teacher.trim()) ? p.teacher.trim() : ((teacherInput && teacherInput.value) || (data.settings && data.settings.teacherName) || '');
+    var lessonVal = (p.lesson && p.lesson.trim()) ? p.lesson.trim() : ((lessonInput && lessonInput.value) || '');
+    var durVal = (p.duration && p.duration > 0) ? String(p.duration) : ((durInput && durInput.value) || '');
+    var subsObj = (p.subjects && typeof p.subjects === 'object')
+      ? { quran: Boolean(p.subjects.quran), arabic: Boolean(p.subjects.arabic), islamic: Boolean(p.subjects.islamic) }
+      : { quran: currentSubjects.quran, arabic: currentSubjects.arabic, islamic: currentSubjects.islamic };
+    var subjLabel = (p.subject && p.subject.trim()) ? p.subject.trim() : getSubjectString();
+
+    var studentsList = (Array.isArray(p.students) ? p.students : []).map(function(st){
+      var att = st.attendance || 'present';
+      var obj = {
+        name: String(st.name || '').trim(),
+        attendance: att,
+        level: st.level || (att === 'present' ? 'ممتاز' : ''),
+        rowTypes: null,
+        studyRows: [],
+        homeworkRows: [],
+        arabicStudyRows: [],
+        arabicHomeworkRows: [],
+        islamicStudyRows: [],
+        islamicHomeworkRows: [],
+        notes: ''
+      };
+      if (st.gender) obj.gender = st.gender;
+      return obj;
+    }).filter(function(st){ return Boolean(st.name); });
+
+    return {
+      group: grpNameVal,
+      teacher: teacherVal,
+      teacherGender: (data.settings && data.settings.teacherGender) || 'male',
+      date: dateVal,
+      lesson: lessonVal,
+      duration: durVal,
+      subject: subjLabel,
+      subjects: subsObj,
+      hiddenStaticIds: [],
+      lessonContext: null,
+      students: studentsList
+    };
+  }
+
+  if (!hasFormGroup && !hasFormStudents) {
+    var resEmpty = await parseLessonReportSmart(txt);
+    var pEmpty = (resEmpty && resEmpty.parsed) ? resEmpty.parsed : null;
+    if (!pEmpty || (!pEmpty.group && (!pEmpty.students || !pEmpty.students.length))) return null;
+    return buildExtractedState(pEmpty);
+  }
+
+  var off = parseLessonReportOffline(txt);
+  var hasCompleteOffline = Boolean(off.group && off.group.trim() && off.students && off.students.length > 0);
+  var p = off;
+  if (!hasCompleteOffline) {
+    var resFull = await parseLessonReportSmart(txt);
+    p = (resFull && resFull.parsed) ? resFull.parsed : off;
+  }
+
+  var parsedGroupNorm = normalize(p.group || '');
+  var formGroupNorm = normalize(formGroup);
+  var formGroupCleanNorm = normalize(cleanGroupName(formGroup));
+  var groupMismatch = Boolean(
+    parsedGroupNorm &&
+    hasFormGroup &&
+    parsedGroupNorm !== formGroupNorm &&
+    parsedGroupNorm !== formGroupCleanNorm
+  );
+
+  var parsedStudentNorms = (p.students || []).map(function(s){ return normalize(s.name || ''); }).filter(Boolean);
+  var formStudentNorms = formStudentNames.map(function(n){ return normalize(n); }).filter(Boolean);
+  var studentsMismatch = false;
+  if (parsedStudentNorms.length > 0 && hasFormStudents) {
+    if (parsedStudentNorms.length !== formStudentNorms.length) {
+      studentsMismatch = true;
+    } else {
+      for (var idx = 0; idx < parsedStudentNorms.length; idx++) {
+        if (formStudentNorms.indexOf(parsedStudentNorms[idx]) === -1) {
+          studentsMismatch = true;
+          break;
+        }
+      }
+    }
+  } else if (parsedStudentNorms.length > 0 && !hasFormStudents) {
+    studentsMismatch = true;
+  }
+
+  if (!groupMismatch && !studentsMismatch) {
+    return null;
+  }
+
+  if (!confirm('توجد بيانات مسجلة بالفعل في النموذج، هل تريد استبدالها بالبيانات المستخرجة من التقرير؟')) {
+    return null;
+  }
+  return buildExtractedState(p);
+}
+
 export async function saveSession(btn){
   try {
     if (data.activeTimer) stopLessonTimer(true);
-    var state = collectFormState();
-    if(!state.group.trim()){ showNotify('أدخل اسم المجموعة'); return; }
+    var outEl = document.getElementById('output');
+    var sheetEl = document.getElementById('sheetOutput');
+    var rawReportVal = (outEl && outEl.value) ? outEl.value : (sheetEl ? sheetEl.value : '');
+    var extracted = await resolveFormOrReportContext(rawReportVal);
+    var state = extracted || collectFormState();
+    if(!state.group || !state.group.trim()){ showNotify('أدخل اسم المجموعة'); return; }
     var gName = normalize(state.group);
     var group = data.groups.find(function(g){ return normalize(g.name) === gName; });
 
@@ -1643,7 +1767,7 @@ export async function saveSession(btn){
       ids.push(student.id);
     });
 
-    var report = document.getElementById('output').value || generateReportText();
+    var report = (rawReportVal && rawReportVal.trim()) ? rawReportVal : generateReportText();
     data.sessions.push({
       id: genId(), groupId: group.id, studentIds: ids,
       date: state.date || '', time: sessTime, ruleId: sessRuleId, extraId: sessExtraId,
@@ -1669,20 +1793,31 @@ export async function saveSession(btn){
 }
 
 /* ═══════════════ SHARE / COPY ═══════════════ */
-export function shareReportWhatsApp(){
+export async function shareReportWhatsApp(){
   var out = document.getElementById('output');
-  var txt = (out && out.value) ? out.value : document.getElementById('sheetOutput').value;
+  var so = document.getElementById('sheetOutput');
+  var txt = (out && out.value) ? out.value : (so ? so.value : '');
   if(!txt || !txt.trim()){ showNotify('أنشئ التقرير أولاً'); return; }
-  var grpName = normalize(document.getElementById('groupName').value);
+  var extracted = await resolveFormOrReportContext(txt);
+  var grpName = extracted ? normalize(extracted.group || '') : normalize(document.getElementById('groupName').value);
   var grp = data.groups.find(function(g){ return normalize(g.name) === grpName; });
   var studentsWithPhone = [];
-  document.querySelectorAll('.student-card').forEach(function(card){
-    var sName = (card.querySelector('.student-name').value || '').trim();
-    var att = card.querySelector('.student-attendance').value;
-    if (!sName || att !== 'present') return;
-    var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
-    if (s && s.phone && s.phone.trim()) studentsWithPhone.push({ name: s.name, phone: s.phone.trim() });
-  });
+  if (extracted) {
+    (extracted.students || []).forEach(function(st){
+      var sName = (st.name || '').trim();
+      if (!sName || st.attendance !== 'present') return;
+      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      if (s && s.phone && s.phone.trim()) studentsWithPhone.push({ name: s.name, phone: s.phone.trim() });
+    });
+  } else {
+    document.querySelectorAll('.student-card').forEach(function(card){
+      var sName = (card.querySelector('.student-name').value || '').trim();
+      var att = card.querySelector('.student-attendance').value;
+      if (!sName || att !== 'present') return;
+      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      if (s && s.phone && s.phone.trim()) studentsWithPhone.push({ name: s.name, phone: s.phone.trim() });
+    });
+  }
   if (studentsWithPhone.length === 0){ doShare(txt, null); return; }
   if (studentsWithPhone.length === 1){ doShare(txt, studentsWithPhone[0].phone); return; }
   var body = '<p style="margin-bottom:12px;font-weight:700">إرسال التقرير إلى:</p>';
@@ -1694,21 +1829,33 @@ export function shareReportWhatsApp(){
   openGenericModal('إرسال واتساب', body, '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button>');
 }
 
-export function shareReportTelegram(){
+export async function shareReportTelegram(){
   var out = document.getElementById('output');
-  var txt = (out && out.value) ? out.value : document.getElementById('sheetOutput').value;
+  var so = document.getElementById('sheetOutput');
+  var txt = (out && out.value) ? out.value : (so ? so.value : '');
   if(!txt || !txt.trim()){ showNotify('أنشئ التقرير أولاً'); return; }
-  var grpName = normalize(document.getElementById('groupName').value);
+  var extracted = await resolveFormOrReportContext(txt);
+  var grpName = extracted ? normalize(extracted.group || '') : normalize(document.getElementById('groupName').value);
   var grp = data.groups.find(function(g){ return normalize(g.name) === grpName; });
   var studentsWithPhone = [];
-  document.querySelectorAll('.student-card').forEach(function(card){
-    var sName = (card.querySelector('.student-name').value || '').trim();
-    var att = card.querySelector('.student-attendance').value;
-    if (!sName || att !== 'present') return;
-    var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
-    var contactInfo = s ? (s.telegram || s.phone) : '';
-    if (s && contactInfo && contactInfo.trim()) studentsWithPhone.push({ name: s.name, phone: contactInfo.trim() });
-  });
+  if (extracted) {
+    (extracted.students || []).forEach(function(st){
+      var sName = (st.name || '').trim();
+      if (!sName || st.attendance !== 'present') return;
+      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var contactInfo = s ? (s.telegram || s.phone) : '';
+      if (s && contactInfo && contactInfo.trim()) studentsWithPhone.push({ name: s.name, phone: contactInfo.trim() });
+    });
+  } else {
+    document.querySelectorAll('.student-card').forEach(function(card){
+      var sName = (card.querySelector('.student-name').value || '').trim();
+      var att = card.querySelector('.student-attendance').value;
+      if (!sName || att !== 'present') return;
+      var s = grp ? data.students.find(function(x){ return x.groupId === grp.id && normalize(x.name) === normalize(sName); }) : null;
+      var contactInfo = s ? (s.telegram || s.phone) : '';
+      if (s && contactInfo && contactInfo.trim()) studentsWithPhone.push({ name: s.name, phone: contactInfo.trim() });
+    });
+  }
   if (studentsWithPhone.length === 0){ doShareTelegram(txt, null); return; }
   if (studentsWithPhone.length === 1){ doShareTelegram(txt, studentsWithPhone[0].phone); return; }
   var body = '<p style="margin-bottom:12px;font-weight:700">إرسال التقرير إلى:</p>';
@@ -6040,6 +6187,7 @@ if (typeof window !== 'undefined') {
   renderAttachmentsUI,
   handleAttachmentUpload,
   showSaveSuccess,
+  resolveFormOrReportContext,
   saveSession,
   shareReportWhatsApp,
   shareReportTelegram,
