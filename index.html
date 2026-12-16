@@ -17,6 +17,12 @@
 <link rel="apple-touch-icon" href="icon.svg">
 </head>
 <body>
+  <style>@keyframes apploader{to{transform:rotate(360deg)}}</style>
+  <div id="appLoader" style="position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg,#0f172a)">
+    <div style="font-size:1.35rem;font-weight:700;color:var(--text-primary,#fff);letter-spacing:.5px">Teacher Assistant</div>
+    <div style="width:34px;height:34px;border:3px solid rgba(128,128,128,.25);border-top-color:var(--accent-green,#2e7d32);border-radius:50%;animation:apploader .9s linear infinite"></div>
+    <div style="font-size:.8rem;color:var(--text-muted,#94a3b8)">جاري التحميل...</div>
+  </div>
 
 <div id="errorBar"></div>
 
