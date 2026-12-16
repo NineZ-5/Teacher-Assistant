@@ -181,6 +181,13 @@ export function buildQuranSection(card, sectionType, grpObj, studentObj, lang, o
         var stxt = isEn ? (onlineMap[(sfx.text || '').trim()] || sfx.text) : sfx.text;
         l += ' ' + stxt;
       });
+      var _rid = r.getAttribute('data-rowid') || '';
+      var _rowSfx = (card && Array.isArray(card._rowSuffixes)) ? card._rowSuffixes : [];
+      _rowSfx.forEach(function(sfx){
+        if(!sfx || !sfx.rowId || sfx.rowId !== _rid) return;
+        var stxt = isEn ? (onlineMap[(sfx.text || '').trim()] || sfx.text) : sfx.text;
+        l += ' ' + stxt;
+      });
       lines.push(l);
     }
   });

@@ -1039,7 +1039,10 @@ export function buildStudentCardHTML(i){
     + '</div>'
     + '<div class="row-label" style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
     + '<span>' + svgIcon('book-open', 12) + ' دراسة اليوم</span>'
+    + '<div style="display:flex;gap:6px">'
     + '<button type="button" class="btn btn-secondary btn-sm" onclick="openQuickRowTypesModal(this)" title="تخصيص أنواع السطور" style="padding:3px 9px;font-size:.75rem;gap:4px">' + svgIcon('list', 12) + ' أنواع السطور</button>'
+    + '<button type="button" class="btn btn-secondary btn-sm" onclick="openRowSuffixes(this)" title="لواحق الصفوف" style="padding:3px 9px;font-size:.75rem;gap:4px">' + svgIcon('edit-3', 12) + ' اللواحق</button>'
+    + '</div>'
     + '</div>'
     + '<div class="quran-block study-quran-block">'
     + '<div class="rows-container study-rows-container">' + studyHtml + '</div>'
@@ -1106,14 +1109,14 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
   var options = buildTypeOptions(isStudy, defaultLabel, rowTypesOverride);
   var removeBtn = '<button class="remove-sm" onclick="removeRow(this)" title="حذف">' + svgIcon('x', 14) + '</button>';
   if(form === 'free-text'){
-    return '<div class="row-item surah-row free-text-row">'
+    return '<div class="row-item surah-row free-text-row" data-rowid="' + genId() + '">'
       + '<select class="row-type-select" onchange="handleRowTypeChange(this)">' + options + '</select>'
       + '<input type="text" class="free-text-input" placeholder="نص حر...">'
       + '<input type="number" class="row-grade" placeholder="الدرجة" min="0" max="10" step="0.5" oninput="updateStudentGradeFromRows(this)">'
       + removeBtn
       + '</div>';
   }
-  return '<div class="row-item surah-row">'
+  return '<div class="row-item surah-row" data-rowid="' + genId() + '">'
     + '<select class="row-type-select" onchange="handleRowTypeChange(this)">' + options + '</select>'
     + '<select class="range-type-select" onchange="toggleRangeType(this)"><option value="ayat">آيات</option><option value="surahs">سور</option></select>'
     + '<div class="dropdown-container"><input type="text" class="surah-input main-surah" placeholder="السورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div>'
@@ -1264,6 +1267,7 @@ export function collectFormState(){
       attendance: c.querySelector('.student-attendance').value,
       level: (c.querySelector('.student-level')||{}).value || 'ممتاز',
       rowTypes: Array.isArray(c._lessonRowTypes) ? deepClone(c._lessonRowTypes) : null,
+      rowSuffixes: Array.isArray(c._rowSuffixes) ? deepClone(c._rowSuffixes) : [],
       studyRows: [], homeworkRows: [],
       arabicStudyRows: [], arabicHomeworkRows: [],
       islamicStudyRows: [], islamicHomeworkRows: [],
@@ -1285,7 +1289,7 @@ export function collectFormState(){
 export function readRow(row){
   var type = row.querySelector('.row-type-select').value;
   if(row.classList.contains('free-text-row')){
-    return { type: type, form: 'free-text', text: (row.querySelector('.free-text-input') || {}).value || '', grade: (row.querySelector('.row-grade') || {}).value || '' };
+    return { type: type, form: 'free-text', text: (row.querySelector('.free-text-input') || {}).value || '', grade: (row.querySelector('.row-grade') || {}).value || '', rowId: row.getAttribute('data-rowid') || '' };
   }
   var rangeSel = row.querySelector('.range-type-select');
   var rt = rangeSel ? rangeSel.value : 'ayat';
@@ -1304,7 +1308,8 @@ export function readRow(row){
     toSurah: ts ? ts.value : '',
     fromFirst: ff ? ff.value : '',
     toLast: tl ? tl.value : '',
-    grade: (row.querySelector('.row-grade') || {}).value || ''
+    grade: (row.querySelector('.row-grade') || {}).value || '',
+    rowId: row.getAttribute('data-rowid') || ''
   };
 }
 
@@ -1349,6 +1354,7 @@ export function applyState(state){
     if(!card) return;
     card.querySelector('.student-name').value = safe(st.name);
     card._lessonRowTypes = Array.isArray(st.rowTypes) ? deepClone(st.rowTypes) : null;
+    card._rowSuffixes = Array.isArray(st.rowSuffixes) ? deepClone(st.rowSuffixes) : [];
     var genderSel = card.querySelector('.student-gender');
     if(genderSel) genderSel.value = st.gender || 'male';
     updateStudentCardGender(card);
@@ -1390,6 +1396,7 @@ export function fillRows(container, rows, isStudy, card){
     wrap.innerHTML = renderRow(sec, r.type, form, cardTypes);
     var row = wrap.firstElementChild;
     if(!row) return;
+    if(r.rowId) row.setAttribute('data-rowid', r.rowId);
     if(form === 'free-text'){
       var fi = row.querySelector('.free-text-input');
       if(fi) fi.value = safe(r.text);
@@ -4972,6 +4979,60 @@ export function getGradeNames(){
   return getGradeScale().map(function(r){ return r.name; });
 }
 
+var _suffixCard = null;
+
+export function openRowSuffixes(btn){
+  var card = (btn && btn.closest) ? btn.closest('.student-card') : null;
+  if(!card) return;
+  _suffixCard = card;
+  if(!Array.isArray(card._rowSuffixes)) card._rowSuffixes = [];
+  var rows = card.querySelectorAll('.study-rows-container .row-item, .homework-rows-container .row-item');
+  var opts = '';
+  rows.forEach(function(r){
+    var rid = r.getAttribute('data-rowid') || '';
+    if(!rid) return;
+    var tpEl = r.querySelector('.row-type-select');
+    var suEl = r.querySelector('.main-surah');
+    var tsEl = r.querySelector('.to-surah');
+    var faEl = r.querySelector('.from-aya');
+    var taEl = r.querySelector('.to-aya');
+    var lbl = tpEl ? tpEl.value : '';
+    if(suEl && suEl.value) lbl += ' — ' + suEl.value;
+    if(tsEl && tsEl.value) lbl += ' ← ' + tsEl.value;
+    if((faEl && faEl.value) || (taEl && taEl.value)) lbl += ' (' + ((faEl && faEl.value) || '…') + '-' + ((taEl && taEl.value) || '…') + ')';
+    opts += '<option value="' + escapeAttr(rid) + '">' + escapeHtml(lbl) + '</option>';
+  });
+  var list = '';
+  card._rowSuffixes.forEach(function(s, i){
+    list += '<div class="cfg-row"><div class="cfg-row-info"><div class="cfg-row-title">' + escapeHtml(s.text || '') + '</div></div><div class="btn-row"><button class="btn btn-danger btn-sm" onclick="deleteRowSuffix(' + i + ')">حذف</button></div></div>';
+  });
+  var html = '<div class="form-field"><label>نص اللاحقة</label><input type="text" id="rowSuffixText" placeholder="مثال: راجع من الآية ٥ إلى ١٠"></div>'
+    + '<div class="form-field"><label>تتحط بعد</label><select id="rowSuffixTarget">' + (opts || '<option value="">مفيش صفوف</option>') + '</select></div>'
+    + (list ? ('<div style="margin-top:12px">' + list + '</div>') : '');
+  openGenericModal('لواحق الصفوف', html, '<button class="btn btn-secondary" onclick="closeGenericModal()">إغلاق</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="addRowSuffix()">إضافة</button>');
+}
+
+export function addRowSuffix(){
+  if(!_suffixCard) return;
+  var tEl = document.getElementById('rowSuffixText');
+  var sEl = document.getElementById('rowSuffixTarget');
+  var txt = tEl ? String(tEl.value || '').trim() : '';
+  var rid = sEl ? sEl.value : '';
+  if(!txt){ showNotify('اكتب نص اللاحقة'); return; }
+  if(!rid){ showNotify('مفيش صف تتحط بعده'); return; }
+  if(!Array.isArray(_suffixCard._rowSuffixes)) _suffixCard._rowSuffixes = [];
+  _suffixCard._rowSuffixes.push({ id: genId(), text: txt, rowId: rid });
+  scheduleSaveDraft();
+  openRowSuffixes(_suffixCard);
+}
+
+export function deleteRowSuffix(i){
+  if(!_suffixCard || !Array.isArray(_suffixCard._rowSuffixes)) return;
+  _suffixCard._rowSuffixes.splice(i, 1);
+  scheduleSaveDraft();
+  openRowSuffixes(_suffixCard);
+}
+
 export function updateStudentGradeFromRows(input){
   var card = (input && input.closest) ? input.closest('.student-card') : null;
   if(!card) return;
@@ -6572,6 +6633,9 @@ if (typeof window !== 'undefined') {
   saveGradeScale,
   resetGradeScale,
   updateStudentGradeFromRows,
+  openRowSuffixes,
+  addRowSuffix,
+  deleteRowSuffix,
   renderGradeScaleSettings,
   getGradeScale,
   formatReminderOffset,
