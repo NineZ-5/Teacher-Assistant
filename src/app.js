@@ -1192,6 +1192,11 @@ export function validateAya(input){
   var row = input.closest('.row-item');
   if(!row) return;
   var s = row.querySelector('.main-surah').value;
+  if(input.classList && input.classList.contains('to-aya-last')){
+    var tsEl = row.querySelector('.to-surah');
+    var tsVal = tsEl ? tsEl.value : '';
+    s = tsVal || '';
+  }
   var quranData = window.quranData || {};
   var max = quranData[s] || 999;
   if(input.value !== ''){

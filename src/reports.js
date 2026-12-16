@@ -108,9 +108,9 @@ export function getRowText(row, customType, lang, onlineMap){
       if(toSurah && toSurah !== surah){
         var namesEn = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
         var j1 = namesEn.indexOf(surah), j2 = namesEn.indexOf(toSurah);
-        if(ff && tl) return '⏺ ' + type + ' from Surah ' + sEn + ', ayah ' + ff + ' to the end, and Surah ' + tEn + ' from the start to ayah ' + tl;
-        if(ff) return '⏺ ' + type + ' from Surah ' + sEn + ', ayah ' + ff + ' to the end, and all of Surah ' + tEn;
-        if(tl) return '⏺ ' + type + ' from Surah ' + sEn + ', and Surah ' + tEn + ' from the start to ayah ' + tl;
+        if(ff && tl) return '⏺ ' + type + ' from ayah ' + ff + ' of Surah ' + sEn + ' to ayah ' + tl + ' of Surah ' + tEn;
+        if(ff) return '⏺ ' + type + ' from ayah ' + ff + ' of Surah ' + sEn + ' to the end of Surah ' + tEn;
+        if(tl) return '⏺ ' + type + ' from the start of Surah ' + sEn + ' to ayah ' + tl + ' of Surah ' + tEn;
         if(j1 !== -1 && j2 !== -1 && Math.abs(j2 - j1) === 1) return '⏺ ' + type + ' Surah ' + sEn + ' and Surah ' + tEn;
         return '⏺ ' + type + ' from Surah ' + sEn + ' to Surah ' + tEn;
       }
@@ -122,9 +122,9 @@ export function getRowText(row, customType, lang, onlineMap){
     if(toSurah && toSurah !== surah){
       var namesAr = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
       var i1 = namesAr.indexOf(surah), i2 = namesAr.indexOf(toSurah);
-      if(ff && tl) return '⏺ ' + type + ' من سورة ' + surah + ' الآية ' + ff + ' إلى آخرها، وسورة ' + toSurah + ' من أولها إلى الآية ' + tl;
-      if(ff) return '⏺ ' + type + ' من سورة ' + surah + ' الآية ' + ff + ' إلى آخرها، وسورة ' + toSurah + ' كاملة';
-      if(tl) return '⏺ ' + type + ' من سورة ' + surah + '، وسورة ' + toSurah + ' من أولها إلى الآية ' + tl;
+      if(ff && tl) return '⏺ ' + type + ' من الآية ' + ff + ' في سورة ' + surah + ' إلى الآية ' + tl + ' في سورة ' + toSurah;
+      if(ff) return '⏺ ' + type + ' من الآية ' + ff + ' في سورة ' + surah + ' إلى آخر سورة ' + toSurah;
+      if(tl) return '⏺ ' + type + ' من أول سورة ' + surah + ' إلى الآية ' + tl + ' في سورة ' + toSurah;
       if(i1 !== -1 && i2 !== -1 && Math.abs(i2 - i1) === 1) return '⏺ ' + type + ' سورة ' + surah + ' وسورة ' + toSurah;
       return '⏺ ' + type + ' من سورة ' + surah + ' إلى سورة ' + toSurah;
     }
@@ -1464,9 +1464,11 @@ export function generateMonthlyDraft(ownerType, ownerId, year, month){
             } else if(row.mainSurah){
               if(row.rangeType === 'surahs'){
                 var sTxt = 'من سورة ' + row.mainSurah;
-                if(row.fromFirst) sTxt += ' من الآية ' + row.fromFirst;
                 if(row.toSurah) sTxt += ' إلى سورة ' + row.toSurah;
-                if(row.toLast) sTxt += ' حتى الآية ' + row.toLast;
+                if(row.fromFirst && row.toLast && row.toSurah) sTxt = 'من الآية ' + row.fromFirst + ' في سورة ' + row.mainSurah + ' إلى الآية ' + row.toLast + ' في سورة ' + row.toSurah;
+                else if(row.fromFirst && row.toLast) sTxt = 'سورة ' + row.mainSurah + ' من الآية ' + row.fromFirst + ' إلى الآية ' + row.toLast;
+                else if(row.fromFirst) sTxt = 'من الآية ' + row.fromFirst + ' في سورة ' + row.mainSurah + (row.toSurah ? (' إلى آخر سورة ' + row.toSurah) : '');
+                else if(row.toLast) sTxt = 'من أول سورة ' + row.mainSurah + ' إلى الآية ' + row.toLast + (row.toSurah ? (' في سورة ' + row.toSurah) : '');
                 txt = sTxt;
               } else {
                 txt = 'سورة ' + row.mainSurah;
