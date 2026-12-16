@@ -401,6 +401,7 @@ export var currentGroupSubPage = null;    // null | 'students' | 'schedule' | 's
 export var currentStudentSubPage = null;  // null | 'sessions' | 'monthly' | 'custom'
 export var currentSettingsSubPage = null; // null | 'account' | 'appearance' | 'notifications' | 'data'
 var _handlingPopState = false;
+var _lastBackPressAt = 0;
 var _currentMainTab = 'home';
 
 export function pushAppNavState(tag){
@@ -5819,7 +5820,7 @@ window.addEventListener('beforeunload', function(e){
 var _swipeListenersBound = false;
 var _swipeState = null;
 var MAIN_TAB_ORDER = ['home', 'lesson', 'calendar', 'library', 'settings'];
-var SWIPE_THRESHOLD_X = 50;
+var SWIPE_THRESHOLD_X = 120;
 
 function isOverlayVisible(el){
   if (!el) return false;
@@ -5922,7 +5923,7 @@ export function setupTouchSwipeGestures(){
     var deltaY = touch.clientY - st.startY;
 
     if (Math.abs(deltaX) <= SWIPE_THRESHOLD_X) return;
-    if (Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    if (Math.abs(deltaX) < Math.abs(deltaY) * 2) return;
 
     var activeTab = getActiveMainTabId();
     var isCalendarSwipe = (activeTab === 'calendar') && st.target && Boolean(st.target.closest('.cal-grid, .cal-weekly, .cal-list, #calendarBody'));
@@ -6099,6 +6100,14 @@ export async function initApp(){
         var homeTab = document.getElementById('tab-home');
         if (homeTab && !homeTab.classList.contains('active')) {
           switchTab('home');
+          return;
+        }
+        if (homeTab && homeTab.classList.contains('active')) {
+          var nowBackTs = Date.now();
+          if (nowBackTs - _lastBackPressAt < 2000) return;
+          _lastBackPressAt = nowBackTs;
+          try { history.pushState({ appNav: true, root: true }, ''); } catch(e){}
+          showNotify('اضغط رجوع مرة تانية للخروج');
           return;
         }
       } finally {
