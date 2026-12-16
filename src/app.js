@@ -882,7 +882,8 @@ export function switchSettingsSub(sub){
     account: 'الحساب والملف الشخصي',
     appearance: 'المظهر والتصميم',
     notifications: 'التنبيهات',
-    data: 'البيانات والمزامنة'
+    data: 'البيانات والمزامنة',
+    grading: 'التقييم'
   };
   if (!currentSettingsSubPage) pushAppNavState('settings-' + sub);
   currentSettingsSubPage = sub;
@@ -906,6 +907,9 @@ export function switchSettingsSub(sub){
   if (sub === 'notifications') {
     renderNotifRemindersSettings();
     updateNotifPermStatus();
+  }
+  if (sub === 'grading') {
+    renderGradeScaleSettings();
   }
   if (sub === 'data' && typeof updateStorageInfo === 'function') {
     setTimeout(updateStorageInfo, 100);
@@ -1068,7 +1072,7 @@ export function buildStudentCardHTML(i){
     + '</div>'
     + '<div class="student-card-footer" style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
     + '<select class="student-gender student-level-select" onchange="updateStudentCardGender(this.closest(\'.student-card\'))" style="max-width:92px"><option value="male">طالب</option><option value="female">طالبة</option></select>'
-    + '<select class="student-level student-level-select"><option>ممتاز</option><option>جيد جدًّا</option><option>جيد</option><option>مقبول</option><option>ضعيف</option></select>'
+    + '<select class="student-level student-level-select">' + getGradeNames().map(function(l){ return '<option>' + l + '</option>'; }).join('') + '</select>'
     + '<input type="text" class="student-notes" placeholder="ملاحظات (اختياري)" style="flex:1;min-width:150px;font-size:.82rem;padding:7px 10px">'
     + '</div>'
     + '</div>';
@@ -2852,7 +2856,7 @@ export function editStudent(id){
   var seen = {};
   var countryTz = window.COUNTRY_TZ || [];
   countryTz.forEach(function(c){ if(seen[c.ar]) return; seen[c.ar] = 1; countriesHTML += '<option value="'+escapeAttr(c.ar)+'"'+(s.country===c.ar?' selected':'')+'>'+escapeHtml(c.ar)+'</option>'; });
-  var levels = ['ممتاز','جيد جدًّا','جيد','مقبول','ضعيف'];
+  var levels = getGradeNames();
   var levelOpts = '<option value="">— غير محدد —</option>';
   levels.forEach(function(l){ levelOpts += '<option value="'+l+'"'+(s.currentLevel===l?' selected':'')+'>'+l+'</option>'; });
   openGenericModal('تعديل بيانات الطالب',
@@ -4932,6 +4936,71 @@ export function stopRepeatBeep(){
   if(_repeatBeepInterval){ clearInterval(_repeatBeepInterval); _repeatBeepInterval = null; }
 }
 
+var DEFAULT_GRADE_SCALE = [
+  { name: 'ممتاز', min: 9 },
+  { name: 'جيد جدًّا', min: 8 },
+  { name: 'جيد', min: 7 },
+  { name: 'مقبول', min: 6 },
+  { name: 'ضعيف', min: 0 }
+];
+
+export function getGradeScale(){
+  var s = (data && data.settings) ? data.settings.gradeScale : null;
+  if(Array.isArray(s) && s.length === DEFAULT_GRADE_SCALE.length){
+    var ok = s.every(function(r){ return r && typeof r.name === 'string' && typeof r.min === 'number' && !isNaN(r.min); });
+    if(ok) return s;
+  }
+  return DEFAULT_GRADE_SCALE.map(function(r){ return { name: r.name, min: r.min }; });
+}
+
+export function getGradeNames(){
+  return getGradeScale().map(function(r){ return r.name; });
+}
+
+export function renderGradeScaleSettings(){
+  var box = document.getElementById('gradeScaleRows');
+  if(!box) return;
+  var scale = getGradeScale();
+  var html = '';
+  scale.forEach(function(r, i){
+    html += '<div class="form-row-2">'
+      + '<div class="form-field"><label>اسم التقدير ' + (i + 1) + '</label><input type="text" id="gradeName' + i + '" value="' + escapeAttr(r.name) + '" onchange="saveGradeScale()"></div>'
+      + '<div class="form-field"><label>الحد الأدنى</label><input type="number" id="gradeMin' + i + '" min="0" max="100" step="0.5" value="' + r.min + '" onchange="saveGradeScale()"></div>'
+      + '</div>';
+  });
+  box.innerHTML = html;
+}
+
+export function saveGradeScale(){
+  var scale = [];
+  for(var i = 0; i < DEFAULT_GRADE_SCALE.length; i++){
+    var nameEl = document.getElementById('gradeName' + i);
+    var minEl = document.getElementById('gradeMin' + i);
+    var nm = nameEl ? String(nameEl.value || '').trim() : '';
+    var mn = minEl ? parseFloat(minEl.value) : NaN;
+    if(!nm) nm = DEFAULT_GRADE_SCALE[i].name;
+    if(isNaN(mn)) mn = DEFAULT_GRADE_SCALE[i].min;
+    if(mn < 0) mn = 0;
+    if(mn > 100) mn = 100;
+    scale.push({ name: nm, min: mn });
+  }
+  for(var k = 1; k < scale.length; k++){
+    if(scale[k].min > scale[k - 1].min) scale[k].min = scale[k - 1].min;
+  }
+  if(!data.settings) data.settings = {};
+  data.settings.gradeScale = scale;
+  saveData();
+  showNotify('✅ تم حفظ التقييم');
+}
+
+export function resetGradeScale(){
+  if(!data.settings) data.settings = {};
+  data.settings.gradeScale = DEFAULT_GRADE_SCALE.map(function(r){ return { name: r.name, min: r.min }; });
+  saveData();
+  renderGradeScaleSettings();
+  showNotify('↩️ رجعنا التقييم الافتراضي');
+}
+
 export function saveNotificationSettings(){
   var ncBeforeEl = document.getElementById('nowCardBeforeMin');
   var ncAfterEl = document.getElementById('nowCardAfterMin');
@@ -6453,6 +6522,10 @@ if (typeof window !== 'undefined') {
   startRepeatBeep,
   stopRepeatBeep,
   saveNotificationSettings,
+  saveGradeScale,
+  resetGradeScale,
+  renderGradeScaleSettings,
+  getGradeScale,
   formatReminderOffset,
   renderNotifRemindersSettings,
   addNotifReminder,
