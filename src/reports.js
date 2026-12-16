@@ -16,6 +16,16 @@ import {
   callGeminiGenerateJson
 } from './i18n.js';
 
+var RLM = '\u200f';
+var NB = '\u00a0';
+var BOX_AR_TOP = RLM + '╗' + '═'.repeat(20) + '╔';
+var BOX_AR_MID = RLM + NB.repeat(4) + '📚 تقرير حصة' + NB.repeat(4) + RLM;
+var BOX_AR_BOT = RLM + '╝' + '═'.repeat(20) + '╚';
+var BOX_EN_TOP = '╔' + '═'.repeat(20) + '╗';
+var BOX_EN_BOT = '╚' + '═'.repeat(20) + '╝';
+var SEP = RLM + '━'.repeat(18);
+var SEP_EN = '━'.repeat(18);
+
 export function durationToWords(durInput){
   var d = parseInt(durInput);
   if(!d || d <= 0) return 'غير محددة';
@@ -91,10 +101,20 @@ export function getRowText(row, customType, lang, onlineMap){
     if(isEn){
       var sEn = translateSurahName(surah, 'en');
       var tEn = toSurah ? translateSurahName(toSurah, 'en') : '';
-      if(toSurah && toSurah !== surah) return '⏺ ' + type + ' from Surah ' + sEn + ' to Surah ' + tEn;
+      if(toSurah && toSurah !== surah){
+        var namesEn = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
+        var j1 = namesEn.indexOf(surah), j2 = namesEn.indexOf(toSurah);
+        if(j1 !== -1 && j2 !== -1 && Math.abs(j2 - j1) === 1) return '⏺ ' + type + ' Surah ' + sEn + ' and Surah ' + tEn;
+        return '⏺ ' + type + ' from Surah ' + sEn + ' to Surah ' + tEn;
+      }
       return '⏺ ' + type + ' Surah ' + sEn + ' (Full Surah)';
     }
-    if(toSurah && toSurah !== surah) return '⏺ ' + type + ' من سورة ' + surah + ' إلى سورة ' + toSurah;
+    if(toSurah && toSurah !== surah){
+      var namesAr = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
+      var i1 = namesAr.indexOf(surah), i2 = namesAr.indexOf(toSurah);
+      if(i1 !== -1 && i2 !== -1 && Math.abs(i2 - i1) === 1) return '⏺ ' + type + ' سورة ' + surah + ' وسورة ' + toSurah;
+      return '⏺ ' + type + ' من سورة ' + surah + ' إلى سورة ' + toSurah;
+    }
     return '⏺ ' + type + ' سورة ' + surah + ' كاملة';
   }
 
@@ -199,9 +219,9 @@ export function generateReportText(){
   var grpObj = data.groups.find(function(g){ return normalize(g.name) === normalize(groupRaw.trim()); });
   var groupConstants = grpObj ? (grpObj.constants || []) : [];
   
-  var report = '╔══════════════════════════╗\n';
-  report += '   📚 تقرير حصة\n';
-  report += '╚══════════════════════════╝\n\n';
+  var report = BOX_AR_TOP + '\n';
+  report += BOX_AR_MID + '\n';
+  report += BOX_AR_BOT + '\n\n';
   report += '🏫 المجموعة: ' + group + '\n';
   report += '📅 التاريخ: ' + date + '\n';
   report += '📖 الحصة: ' + lesson + '\n';
@@ -230,9 +250,9 @@ export function generateReportText(){
     var attLabels = studentGender === 'female' ? attLabelsFemale : attLabelsMale;
     var studentPrefix = studentGender === 'female' ? 'الطالبة: ' : 'الطالب: ';
     
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP + '\n';
     report += '👤 ' + studentPrefix + name + ' | ' + (att === 'present' ? '✅ ' : '❌ ') + attLabels[att] + '\n';
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP + '\n';
     
     if(att !== 'present'){ 
       report += '\n'; 
@@ -273,7 +293,7 @@ export function generateReportText(){
   
   if(teacher.trim() !== '') {
     var teacherPrefix = teacherGender === 'female' ? '👩🏫 المعلمة: ' : '👨🏫 المعلم: ';
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP + '\n';
     report += teacherPrefix + teacher + '\n';
   }
   return report;
@@ -383,9 +403,9 @@ export async function generateReportTextAsync(lang){
   var map = res.map || {};
 
   var groupEn = group ? (map[group] || group) : '';
-  var report = '╔══════════════════════════╗\n';
-  report += '   📚 ' + t.lessonReportTitle + '\n';
-  report += '╚══════════════════════════╝\n\n';
+  var report = BOX_EN_TOP + '\n';
+  report += '    📚 ' + t.lessonReportTitle + '    \n';
+  report += BOX_EN_BOT + '\n\n';
   report += '🏫 ' + t.group + ': ' + groupEn + '\n';
   report += '📅 ' + t.date + ': ' + date + '\n';
   report += '📖 ' + t.lesson + ': ' + lesson + '\n';
@@ -408,9 +428,9 @@ export async function generateReportTextAsync(lang){
     var displayName = info.rawName.trim() ? (map[info.rawName.trim()] || info.rawName.trim()) : '(No name)';
     var attLabel = (t.att && t.att[att]) || att;
 
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP_EN + '\n';
     report += '👤 ' + t.student + ': ' + displayName + ' | ' + (att === 'present' ? '✅ ' : '❌ ') + attLabel + '\n';
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP_EN + '\n';
 
     if(att !== 'present'){
       report += '\n';
@@ -460,7 +480,7 @@ export async function generateReportTextAsync(lang){
   if(teacher.trim() !== ''){
     var tTeacher = map[teacher.trim()] || teacher;
     var teacherPrefix = teacherGender === 'female' ? '👩🏫 ' : '👨🏫 ';
-    report += '━━━━━━━━━━━━━━━━━━━━━━━━━━\n';
+    report += SEP_EN + '\n';
     report += teacherPrefix + t.teacher + ': ' + tTeacher + '\n';
   }
 
