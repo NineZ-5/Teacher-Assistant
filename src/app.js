@@ -1616,6 +1616,23 @@ export function stripGroupCodeForMatch(name){
   return s;
 }
 
+async function ensureEnglishName(rec, arabicName){
+  if(!rec || !arabicName) return;
+  if(rec.nameEn && String(rec.nameEn).trim()) return;
+  try {
+    var r = await translateTextsOnline([arabicName], 'en');
+    var v = (r && r.map) ? r.map[arabicName] : '';
+    v = v ? String(v).trim() : '';
+    if(v && v !== String(arabicName).trim()) rec.nameEn = v;
+  } catch(e){}
+}
+
+function _matchEnglishName(storedEn, raw){
+  var a = String(storedEn || '').trim().toLowerCase();
+  var b = String(raw || '').trim().toLowerCase();
+  return Boolean(a) && a === b;
+}
+
 export function findGroupSmart(rawGroupName){
   if (!rawGroupName || !data || !Array.isArray(data.groups)) return null;
   var raw = String(rawGroupName).trim();
@@ -1624,6 +1641,9 @@ export function findGroupSmart(rawGroupName){
   var exactNorm = normalize(raw);
   var exact = data.groups.find(function(g){ return normalize(g.name) === exactNorm; });
   if (exact) return exact;
+
+  var enMatch = data.groups.find(function(g){ return _matchEnglishName(g.nameEn, raw); });
+  if (enMatch) return enMatch;
 
   var arNorm = normalizeArabicMatch(raw);
   var arMatch = data.groups.find(function(g){ return normalizeArabicMatch(g.name) === arNorm; });
@@ -1649,6 +1669,9 @@ export function findStudentInGroupSmart(grp, rawStudentName){
   var exactNorm = normalize(raw);
   var exact = groupStudents.find(function(s){ return normalize(s.name) === exactNorm; });
   if (exact) return exact;
+
+  var enMatch = groupStudents.find(function(s){ return _matchEnglishName(s.nameEn, raw); });
+  if (enMatch) return enMatch;
 
   var targetNorm = normalizeArabicMatch(raw);
   var arExact = groupStudents.find(function(s){ return normalizeArabicMatch(s.name) === targetNorm; });
@@ -1862,20 +1885,27 @@ export async function saveSession(btn){
     }
 
     if(!group){
-      group = {id: genId(), name: state.group.trim(), teacherName: state.teacher || '', constants: [], schedule: [], timezone: '', link: '', location: '', createdAt: new Date().toISOString()};
+      var _fgEl = document.getElementById('groupName');
+      var _fgName = (_fgEl && _fgEl.value) ? _fgEl.value.trim() : '';
+      if(_fgName) group = findGroupSmart(_fgName);
+    }
+    if(!group){
+      group = {id: genId(), name: state.group.trim(), nameEn: '', teacherName: state.teacher || '', constants: [], schedule: [], timezone: '', link: '', location: '', createdAt: new Date().toISOString()};
       data.groups.push(group);
     }
+    await ensureEnglishName(group, group.name);
     if(!group.constants) group.constants = [];
     if(!group.schedule) group.schedule = [];
     if(!group.teacherName && state.teacher) group.teacherName = state.teacher;
 
     var ids = [];
+    var _nameJobs = [];
     state.students.forEach(function(st){
       var nm = normalize(st.name);
       if(!nm) return;
       var student = findStudentInGroupSmart(group, st.name);
       if(!student){
-        student = {id: genId(), name: st.name.trim(), groupId: group.id, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: st.gender || 'male'};
+        student = {id: genId(), name: st.name.trim(), nameEn: '', groupId: group.id, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: st.gender || 'male'};
         data.students.push(student);
       } else {
         if (st.gender) student.gender = st.gender;
@@ -1883,7 +1913,9 @@ export async function saveSession(btn){
       if(!student.constants) student.constants = [];
       if (st.attendance === 'present' && st.level) student.currentLevel = st.level;
       ids.push(student.id);
+      if(!student.nameEn) _nameJobs.push(ensureEnglishName(student, student.name));
     });
+    if(_nameJobs.length) await Promise.all(_nameJobs);
 
     var report = (rawReportVal && rawReportVal.trim()) ? rawReportVal : generateReportText();
     data.sessions.push({
