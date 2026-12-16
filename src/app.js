@@ -6193,6 +6193,11 @@ export function setupTouchSwipeGestures(){
 }
 
 /* ═══════════════ INIT ═══════════════ */
+function _hideAppLoader(){
+  var el = document.getElementById('appLoader');
+  if(el) el.style.display = 'none';
+}
+
 export async function initApp(){
   try {
     migrateOldData();
@@ -6366,16 +6371,17 @@ export async function initApp(){
 
 // Start immediately or on load
 if (typeof document !== 'undefined') {
+  setTimeout(_hideAppLoader, 3000);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function(){
-      initApp();
+      Promise.resolve(initApp()).then(_hideAppLoader, _hideAppLoader);
       hydrateIcons();
     });
     window.addEventListener('load', function(){
       hydrateIcons();
     });
   } else {
-    initApp();
+    Promise.resolve(initApp()).then(_hideAppLoader, _hideAppLoader);
     hydrateIcons();
   }
 }
