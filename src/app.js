@@ -1457,7 +1457,7 @@ export function openGroupPicker(){
   var body = '<div style="display:flex;flex-direction:column;gap:8px">';
   data.groups.forEach(function(g){
     var cnt = data.students.filter(function(s){ return s.groupId === g.id; }).length;
-    body += '<button class="btn btn-secondary" style="justify-content:flex-start;text-align:right;padding:14px" onclick="pickGroup(\'' + g.id + '\')"><div style="flex:1"><div style="font-weight:700;color:var(--text-primary)">' + escapeHtml(g.name) + '</div><div style="font-size:.8rem;color:var(--text-muted)">' + cnt + ' طالب</div></div><span style="color:var(--accent-green)">' + svgIcon('check', 14) + '</span></button>';
+    body += '<button class="btn btn-secondary" style="justify-content:flex-start;text-align:right;padding:14px" onclick="newSessionForGroup(\'' + g.id + '\')"><div style="flex:1"><div style="font-weight:700;color:var(--text-primary)">' + escapeHtml(g.name) + '</div><div style="font-size:.8rem;color:var(--text-muted)">' + cnt + ' طالب</div></div><span style="color:var(--accent-green)">' + svgIcon('check', 14) + '</span></button>';
   });
   body += '</div>';
   openGenericModal('اختر مجموعة', body, '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button>');
@@ -2716,7 +2716,23 @@ export async function deleteSession(id){
 
 export function newSessionForGroup(id){
   var g = data.groups.find(function(x){ return x.id === id; }); if(!g) return;
+  if(_isSameOpenSession(id)){ switchTab('lesson'); return; }
+  if(_draftUnsaved && !confirm('فيه شغل مش محفوظ في الحصة الحالية. أمسحه وأبدأ حصة جديدة؟')) return;
+  clearForm(true);
   pickGroup(id); switchTab('lesson');
+}
+
+function _isSameOpenSession(groupId){
+  var nameEl = document.getElementById('groupName');
+  var curName = nameEl ? String(nameEl.value || '').trim() : '';
+  if(!curName) return false;
+  var cur = findGroupSmart(curName);
+  if(!cur || cur.id !== groupId) return false;
+  var dateEl = document.getElementById('reportDate');
+  var curDate = dateEl ? dateEl.value : '';
+  var ctx = _currentLessonContext;
+  if(ctx && ctx.groupId === groupId && ctx.date && curDate && ctx.date !== curDate) return false;
+  return true;
 }
 
 export function addStudentToGroup(groupId){
@@ -3046,8 +3062,8 @@ export function exportSessionWord(id){
   }
 }
 
-export function clearForm(){
-  if(!confirm('مسح النموذج وبدء حصة جديدة؟')) return;
+export function clearForm(skipConfirm){
+  if(!skipConfirm && !confirm('مسح النموذج وبدء حصة جديدة؟')) return;
   _currentLessonContext = null;
   var draftKey = window.DRAFT_KEY || 'quran_draft_v4';
   localStorage.removeItem(draftKey);
