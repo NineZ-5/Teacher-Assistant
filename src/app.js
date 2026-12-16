@@ -5144,6 +5144,42 @@ export function setColorMode(mode){
   renderColorEditor();
 }
 
+function _miniPreview(pal, v){
+  var page = pal['--bg-primary'] || '#0a0a0b';
+  var surface = pal['--bg-surface'] || '#141416';
+  var card = pal['--card-bg'] || '#141416';
+  var cardBorder = pal['--card-border'] || '#26262a';
+  var inputBg = pal['--input-bg'] || '#1c1c1f';
+  var inputBorder = pal['--input-border'] || '#3f3f46';
+  var txt = pal['--text-primary'] || '#fafafa';
+  var txt2 = pal['--text-secondary'] || '#a1a1aa';
+  var txtM = pal['--text-muted'] || '#71717a';
+  var accent = pal['--accent-green'] || '#2dd4bf';
+  var inner = pal['--card-secondary-bg'] || '#1c1c1f';
+  var k = v.k;
+  var val = v.val;
+  if(k === '--bg-primary') page = val;
+  else if(k === '--bg-surface' || k === '--bg-surface-2') surface = val;
+  else if(k === '--card-bg') card = val;
+  else if(k === '--card-border' || k === '--card-border-strong') cardBorder = val;
+  else if(k === '--card-secondary-bg') inner = val;
+  else if(k === '--input-bg' || k === '--bg-input') inputBg = val;
+  else if(k === '--input-border') inputBorder = val;
+  else if(k === '--text-primary') txt = val;
+  else if(k === '--text-secondary') txt2 = val;
+  else if(k === '--text-muted') txtM = val;
+  else accent = val;
+  return '<div style="padding:10px;border-radius:10px;background:' + page + ';border:1px solid ' + surface + ';margin:0 0 6px">'
+    + '<div style="background:' + card + ';border:1px solid ' + cardBorder + ';border-radius:8px;padding:8px;max-width:200px">'
+    + '<div style="color:' + txt + ';font-size:.75rem;font-weight:700">عنوان الكارت</div>'
+    + '<div style="color:' + txt2 + ';font-size:.68rem">سطر ثانوي</div>'
+    + '<div style="color:' + txtM + ';font-size:.66rem;margin-top:2px">ملاحظة صغيرة</div>'
+    + '<div style="margin-top:6px;background:' + inner + ';border-radius:6px;padding:4px;color:' + txt2 + ';font-size:.66rem">بيانات</div>'
+    + '<div style="margin-top:6px;background:' + inputBg + ';border:1px solid ' + inputBorder + ';border-radius:6px;height:18px"></div>'
+    + '<div style="margin-top:6px;background:' + accent + ';color:#111;border-radius:6px;font-size:.68rem;text-align:center;padding:4px 0">زر</div>'
+    + '</div></div>';
+}
+
 export function renderColorEditor(){
   var box = document.getElementById('colorRows');
   if(!box) return;
@@ -5164,17 +5200,7 @@ export function renderColorEditor(){
       html += '<div style="font-weight:700;font-size:.85rem;margin:14px 0 6px;color:var(--text-secondary)">' + v.g + '</div>';
     }
     var val = pal[v.k] || _themeColor(v.k) || '#000000';
-    var prevStyle = 'border-radius:8px;padding:9px 11px;margin:0 0 4px;font-size:.8rem;';
-    var prev = '';
-    if(v.t === 'text'){
-      prev = '<div style="' + prevStyle + 'background:' + pageBg + ';color:' + val + '">نص تجريبي للتأكد من وضوح القراءة</div>';
-    } else if(v.t === 'border'){
-      prev = '<div style="' + prevStyle + 'background:' + cardBg + ';color:' + txtSub + ';border:2px solid ' + val + '">حد</div>';
-    } else if(v.t === 'accent'){
-      prev = '<div style="' + prevStyle + 'background:' + val + ';color:#111">زر تجريبي</div>';
-    } else {
-      prev = '<div style="' + prevStyle + 'background:' + val + ';color:' + txtMain + '">خلفية</div>';
-    }
+    var prev = _miniPreview(pal, { k: v.k, val: val });
     html += prev
       + '<div class="form-row-2">'
       + '<div class="form-field"><label>' + v.l + '</label><input type="color" value="' + escapeAttr(val) + '" oninput="onColorPick(\'' + v.k + '\', this.value)"></div>'
