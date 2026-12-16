@@ -446,6 +446,7 @@
               <div class="theme-name"><span class="theme-dot" style="background:#fb923c"></span>Warm Ember</div><div class="theme-desc">داكن • برتقالي دافئ</div>
             </button>
           </div>
+          <div id="customThemesGrid" class="theme-grid" style="margin-top:12px"></div>
         </div>
 
         <div class="settings-sub-panel" data-settings-panel="notifications">
@@ -514,7 +515,8 @@
             <button type="button" class="btn btn-secondary" id="colorModeNightBtn" onclick="setColorMode('night')">ليل</button>
           </div>
           <div id="colorRows"></div>
-          <button type="button" class="btn btn-secondary" style="width:100%;margin-top:12px" onclick="resetCustomColors()">إرجاع ألوان الثيم الأصلي</button>
+          <button type="button" class="btn btn-primary" style="width:100%;margin-top:12px" onclick="openSaveCustomThemeModal()">حفظ الثيم الحالي باسم</button>
+          <button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px" onclick="resetCustomColors()">إرجاع ألوان الثيم الأصلي</button>
         </div>
         <div class="settings-sub-panel" data-settings-panel="data">
                     <!-- زر المزامنة السحابية -->
