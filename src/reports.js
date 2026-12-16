@@ -503,12 +503,55 @@ export async function generateReportTextAsync(lang){
   return { text: report, meta: res };
 }
 
+function _showTransModal(){
+  _hideTransModal();
+  if(!document.getElementById('transSpinKey')){
+    var st = document.createElement('style');
+    st.id = 'transSpinKey';
+    st.textContent = '@keyframes transspin{to{transform:rotate(360deg)}}';
+    document.head.appendChild(st);
+  }
+  var el = document.createElement('div');
+  el.id = 'transMethodModal';
+  el.setAttribute('style','position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)');
+  el.innerHTML = '<div style="background:var(--card-bg,#fff);color:var(--text,#111);border-radius:16px;padding:22px 26px;display:flex;align-items:center;gap:12px;font-size:.95rem;box-shadow:0 10px 30px rgba(0,0,0,.25)"><span style="width:18px;height:18px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:transspin .8s linear infinite"></span><span>جاري الترجمة بالذكاء الاصطناعي...</span></div>';
+  document.body.appendChild(el);
+}
+
+function _hideTransModal(){
+  var el = document.getElementById('transMethodModal');
+  if(el && el.parentNode) el.parentNode.removeChild(el);
+}
+
+function _setTransMethodLine(meta){
+  var txt, color;
+  if(meta && meta.missingKey){ txt = 'طريقة الترجمة: الترجمة المحلية (لا يوجد مفتاح Gemini في الإعدادات)'; color = '#c98a00'; }
+  else if(meta && meta.offline){ txt = 'طريقة الترجمة: الترجمة المحلية (بدون إنترنت)'; color = '#c98a00'; }
+  else if(meta && meta.failed){ txt = 'طريقة الترجمة: الترجمة المحلية (تعذّر الاتصال بالذكاء الاصطناعي)'; color = '#c98a00'; }
+  else { txt = 'طريقة الترجمة: الذكاء الاصطناعي (Gemini)'; color = '#2e7d32'; }
+  ['transMethodLine','sheetTransMethodLine'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(!el) return;
+    el.textContent = txt;
+    el.style.color = color;
+    el.style.display = 'block';
+  });
+}
+
+function _clearTransMethodLine(){
+  ['transMethodLine','sheetTransMethodLine'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(el) el.style.display = 'none';
+  });
+}
+
 export async function generateReport(lang){
   lang = lang || 'ar';
   var out = document.getElementById('output');
   var so = document.getElementById('sheetOutput');
   if(lang !== 'en'){
     var text = generateReportText();
+    _clearTransMethodLine();
     if(out){ out.value = text; out.dir = 'rtl'; }
     if(so){ so.value = text; so.dir = 'rtl'; }
     showNotify('تم إنشاء التقرير');
@@ -521,10 +564,13 @@ export async function generateReport(lang){
   var btnEn = document.getElementById('btnGenReportEn');
   if(btnEn) btnEn.disabled = true;
   showNotify('⏳ جاري إنشاء التقرير الإنجليزي...');
+  _showTransModal();
   try {
     var result = await generateReportTextAsync('en');
     var enText = result.text || '';
     var meta = result.meta || {};
+    _hideTransModal();
+    _setTransMethodLine(meta);
     if(out){ out.value = enText; out.dir = 'ltr'; }
     if(so){ so.value = enText; so.dir = 'ltr'; }
     if(meta.missingKey){
@@ -540,6 +586,7 @@ export async function generateReport(lang){
       window.openReportSheet();
     }
   } finally {
+    _hideTransModal();
     if(btnEn) btnEn.disabled = false;
   }
 }
