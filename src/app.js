@@ -5089,31 +5089,31 @@ export function deleteRowSuffix(i){
 }
 
 var COLOR_VARS = [
-  { g: 'الخلفيات', k: '--bg-primary', l: 'خلفية الصفحة' },
-  { g: 'الخلفيات', k: '--bg-surface', l: 'سطح' },
-  { g: 'الخلفيات', k: '--bg-surface-2', l: 'سطح ٢' },
-  { g: 'الخلفيات', k: '--bg-input', l: 'خلفية الحقول' },
-  { g: 'النصوص', k: '--text-primary', l: 'نص أساسي' },
-  { g: 'النصوص', k: '--text-secondary', l: 'نص ثانوي' },
-  { g: 'النصوص', k: '--text-muted', l: 'نص باهت' },
-  { g: 'الكروت والحدود', k: '--card-bg', l: 'خلفية الكارت' },
-  { g: 'الكروت والحدود', k: '--card-border', l: 'حد الكارت' },
-  { g: 'الكروت والحدود', k: '--card-border-strong', l: 'حد قوي' },
-  { g: 'الكروت والحدود', k: '--card-secondary-bg', l: 'كارت ثانوي' },
-  { g: 'الكروت والحدود', k: '--input-bg', l: 'خلفية الإدخال' },
-  { g: 'الكروت والحدود', k: '--input-border', l: 'حد الإدخال' },
-  { g: 'الألوان الأساسية', k: '--accent-green', l: 'الأساسي' },
-  { g: 'الألوان الأساسية', k: '--accent-green-hover', l: 'الأساسي عند المرور' },
-  { g: 'الألوان الأساسية', k: '--accent-blue', l: 'أزرق' },
-  { g: 'الألوان الأساسية', k: '--accent-blue-hover', l: 'أزرق عند المرور' },
-  { g: 'الألوان الأساسية', k: '--accent-red', l: 'أحمر' },
-  { g: 'الألوان الأساسية', k: '--accent-red-hover', l: 'أحمر عند المرور' },
-  { g: 'الألوان الأساسية', k: '--accent-amber', l: 'كهرماني' },
-  { g: 'الألوان الأساسية', k: '--accent-amber-hover', l: 'كهرماني عند المرور' },
-  { g: 'حالات', k: '--success', l: 'نجاح' },
-  { g: 'حالات', k: '--warning', l: 'تحذير' },
-  { g: 'حالات', k: '--danger', l: 'خطر' },
-  { g: 'حالات', k: '--info', l: 'معلومة' }
+  { g: 'الخلفيات', k: '--bg-primary', l: 'خلفية الصفحة', t: 'bg' },
+  { g: 'الخلفيات', k: '--bg-surface', l: 'سطح', t: 'bg' },
+  { g: 'الخلفيات', k: '--bg-surface-2', l: 'سطح ٢', t: 'bg' },
+  { g: 'الخلفيات', k: '--bg-input', l: 'خلفية الحقول', t: 'bg' },
+  { g: 'النصوص', k: '--text-primary', l: 'نص أساسي', t: 'text' },
+  { g: 'النصوص', k: '--text-secondary', l: 'نص ثانوي', t: 'text' },
+  { g: 'النصوص', k: '--text-muted', l: 'نص باهت', t: 'text' },
+  { g: 'الكروت والحدود', k: '--card-bg', l: 'خلفية الكارت', t: 'bg' },
+  { g: 'الكروت والحدود', k: '--card-border', l: 'حد الكارت', t: 'border' },
+  { g: 'الكروت والحدود', k: '--card-border-strong', l: 'حد قوي', t: 'border' },
+  { g: 'الكروت والحدود', k: '--card-secondary-bg', l: 'كارت ثانوي', t: 'bg' },
+  { g: 'الكروت والحدود', k: '--input-bg', l: 'خلفية الإدخال', t: 'bg' },
+  { g: 'الكروت والحدود', k: '--input-border', l: 'حد الإدخال', t: 'border' },
+  { g: 'الألوان الأساسية', k: '--accent-green', l: 'الأساسي', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-green-hover', l: 'الأساسي عند المرور', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-blue', l: 'أزرق', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-blue-hover', l: 'أزرق عند المرور', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-red', l: 'أحمر', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-red-hover', l: 'أحمر عند المرور', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-amber', l: 'كهرماني', t: 'accent' },
+  { g: 'الألوان الأساسية', k: '--accent-amber-hover', l: 'كهرماني عند المرور', t: 'accent' },
+  { g: 'حالات', k: '--success', l: 'نجاح', t: 'accent' },
+  { g: 'حالات', k: '--warning', l: 'تحذير', t: 'accent' },
+  { g: 'حالات', k: '--danger', l: 'خطر', t: 'accent' },
+  { g: 'حالات', k: '--info', l: 'معلومة', t: 'accent' }
 ];
 
 var _colorMode = 'day';
@@ -5152,6 +5152,10 @@ export function renderColorEditor(){
   if(dayBtn) dayBtn.classList.toggle('btn-primary', _colorMode === 'day');
   if(nightBtn) nightBtn.classList.toggle('btn-primary', _colorMode === 'night');
   var pal = _colorPalette(_colorMode);
+  var pageBg = pal['--bg-primary'] || _themeColor('--bg-primary') || '#0a0a0b';
+  var cardBg = pal['--card-bg'] || _themeColor('--card-bg') || '#141416';
+  var txtMain = pal['--text-primary'] || _themeColor('--text-primary') || '#fafafa';
+  var txtSub = pal['--text-secondary'] || _themeColor('--text-secondary') || '#a1a1aa';
   var html = '';
   var lastGroup = '';
   COLOR_VARS.forEach(function(v){
@@ -5160,28 +5164,24 @@ export function renderColorEditor(){
       html += '<div style="font-weight:700;font-size:.85rem;margin:14px 0 6px;color:var(--text-secondary)">' + v.g + '</div>';
     }
     var val = pal[v.k] || _themeColor(v.k) || '#000000';
-    html += '<div class="form-row-2">'
+    var prevStyle = 'border-radius:8px;padding:9px 11px;margin:0 0 4px;font-size:.8rem;';
+    var prev = '';
+    if(v.t === 'text'){
+      prev = '<div style="' + prevStyle + 'background:' + pageBg + ';color:' + val + '">نص تجريبي للتأكد من وضوح القراءة</div>';
+    } else if(v.t === 'border'){
+      prev = '<div style="' + prevStyle + 'background:' + cardBg + ';color:' + txtSub + ';border:2px solid ' + val + '">حد</div>';
+    } else if(v.t === 'accent'){
+      prev = '<div style="' + prevStyle + 'background:' + val + ';color:#111">زر تجريبي</div>';
+    } else {
+      prev = '<div style="' + prevStyle + 'background:' + val + ';color:' + txtMain + '">خلفية</div>';
+    }
+    html += prev
+      + '<div class="form-row-2">'
       + '<div class="form-field"><label>' + v.l + '</label><input type="color" value="' + escapeAttr(val) + '" oninput="onColorPick(\'' + v.k + '\', this.value)"></div>'
       + '<div class="form-field"><label>HEX</label><input type="text" value="' + escapeAttr(val) + '" onchange="onColorPick(\'' + v.k + '\', this.value)"></div>'
       + '</div>';
   });
   box.innerHTML = html;
-  var pv = document.getElementById('colorPreview');
-  if(pv){
-    var bg = pal['--bg-primary'] || _themeColor('--bg-primary') || '#0a0a0b';
-    var card = pal['--card-bg'] || _themeColor('--card-bg') || '#141416';
-    var txt = pal['--text-primary'] || _themeColor('--text-primary') || '#fafafa';
-    var sub = pal['--text-secondary'] || _themeColor('--text-secondary') || '#a1a1aa';
-    var acc = pal['--accent-green'] || _themeColor('--accent-green') || '#2dd4bf';
-    pv.style.background = bg;
-    pv.style.borderColor = pal['--card-border'] || _themeColor('--card-border') || '#26262a';
-    var t1 = document.getElementById('colorPreviewTitle');
-    var t2 = document.getElementById('colorPreviewText');
-    var b1 = document.getElementById('colorPreviewBtn');
-    if(t1){ t1.style.color = txt; }
-    if(t2){ t2.style.color = sub; }
-    if(b1){ b1.style.background = card; b1.style.color = acc; }
-  }
 }
 
 export function onColorPick(key, val){
