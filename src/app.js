@@ -1473,6 +1473,19 @@ export function pickGroup(groupId, targetStudentIds, keepContext){
   }
   document.getElementById('groupName').value = g.name;
   if(g.teacherName) document.getElementById('teacherName').value = g.teacherName;
+  var _singleSt = null;
+  if(Array.isArray(targetStudentIds) && targetStudentIds.length === 1){
+    _singleSt = data.students.find(function(s){ return s.id === targetStudentIds[0]; }) || null;
+  } else {
+    var _grpSts = data.students.filter(function(s){ return s.groupId === groupId; });
+    if(_grpSts.length === 1) _singleSt = _grpSts[0];
+  }
+  var _useSubj = (_singleSt && _singleSt.subjects) ? _singleSt.subjects : (g.subjects || null);
+  if(_useSubj){
+    currentSubjects = { quran: !!_useSubj.quran, arabic: !!_useSubj.arabic, islamic: !!_useSubj.islamic };
+    window.currentSubjects = currentSubjects;
+    updateSubjectButtons();
+  }
   currentCustomRowTypes = (g.reportSettings && g.reportSettings.customRowTypes) || [];
   window.currentCustomRowTypes = currentCustomRowTypes;
   setStudentCount(Math.max(1, sts.length));
@@ -2651,7 +2664,12 @@ export function editGroup(id){
     +'<div class="form-field"><label>اسم المعلم</label><input type="text" id="editGroupTeacher" value="'+escapeAttr(g.teacherName||'')+'"></div>'
     +'<div class="form-field"><label>توقيت الطالب</label><div style="display:flex;gap:8px"><input type="text" id="editGroupTimezone" value="'+escapeAttr(g.timezone||'')+'" readonly placeholder="اضغط للاختيار" onclick="openTimezonePicker(function(tz){document.getElementById(\'editGroupTimezone\').value=tz;})" style="flex:1;cursor:pointer"><button type="button" class="btn btn-secondary" onclick="openTimezonePicker(function(tz){document.getElementById(\'editGroupTimezone\').value=tz;})" style="padding:10px 14px">' + svgIcon('globe', 14) + '</button></div></div>'
     +'<div class="form-field"><label>رابط الحصة</label><input type="url" id="editGroupLink" value="'+escapeAttr(g.link||'')+'" placeholder="https://zoom.us/j/..."></div>'
-    +'<div class="form-field"><label>مكان العمل</label><select id="editGroupLocation">'+locOpts+'</select></div>',
+    +'<div class="form-field"><label>مكان العمل</label><select id="editGroupLocation">'+locOpts+'</select></div>'
+    +'<div class="form-field"><label>المواد الافتراضية</label><div style="display:flex;gap:14px;flex-wrap:wrap">'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editGroupSubQuran"'+(g.subjects && g.subjects.quran===false?'':' checked')+'><span>القرآن</span></label>'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editGroupSubArabic"'+(g.subjects && g.subjects.arabic?' checked':'')+'><span>العربية</span></label>'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editGroupSubIslamic"'+(g.subjects && g.subjects.islamic?' checked':'')+'><span>الإسلامية</span></label>'
+    +'</div></div>',
     '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="saveGroupEdit(\''+id+'\')">حفظ</button>');
 }
 
@@ -2664,6 +2682,10 @@ export function saveGroupEdit(id){
   g.timezone = document.getElementById('editGroupTimezone').value.trim();
   g.link = normalizeUrl((document.getElementById('editGroupLink')||{}).value || '');
   g.location = (document.getElementById('editGroupLocation')||{}).value || '';
+  var _gq = document.getElementById('editGroupSubQuran');
+  var _ga = document.getElementById('editGroupSubArabic');
+  var _gi = document.getElementById('editGroupSubIslamic');
+  g.subjects = { quran: _gq ? !!_gq.checked : true, arabic: _ga ? !!_ga.checked : false, islamic: _gi ? !!_gi.checked : false };
   saveData(); closeGenericModal(); openGroupDetail(id);
   showNotify('تم التعديل');
 }
@@ -2714,12 +2736,12 @@ export async function deleteSession(id){
   updatePendingBadge();
 }
 
-export function newSessionForGroup(id){
+export function newSessionForGroup(id, studentId){
   var g = data.groups.find(function(x){ return x.id === id; }); if(!g) return;
   if(_isSameOpenSession(id)){ switchTab('lesson'); return; }
   if(_draftUnsaved && !confirm('فيه شغل مش محفوظ في الحصة الحالية. أمسحه وأبدأ حصة جديدة؟')) return;
   clearForm(true);
-  pickGroup(id); switchTab('lesson');
+  pickGroup(id, studentId ? [studentId] : null); switchTab('lesson');
 }
 
 function _isSameOpenSession(groupId){
@@ -2906,6 +2928,11 @@ export function editStudent(id){
     +'</div>'
     +'<div class="form-row-2">'
     +'<div class="form-field"><label>تاريخ الميلاد</label><input type="date" id="editStudentBirthDate" value="'+escapeAttr(s.birthDate||'')+'"></div>'
+    +'<div class="form-field"><label>المواد (تخصيص للطالب)</label><div style="display:flex;gap:14px;flex-wrap:wrap">'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editStudentSubQuran"'+(s.subjects && s.subjects.quran?' checked':'')+'><span>القرآن</span></label>'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editStudentSubArabic"'+(s.subjects && s.subjects.arabic?' checked':'')+'><span>العربية</span></label>'
+    +'<label class="settings-checkbox"><input type="checkbox" id="editStudentSubIslamic"'+(s.subjects && s.subjects.islamic?' checked':'')+'><span>الإسلامية</span></label>'
+    +'</div><div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">لو سبتها كلها فاضية، الطالب يستخدم افتراضي المجموعة</div></div>'
     +'<div class="form-field"><label>المستوى الحالي</label><select id="editStudentCurrentLevel">'+levelOpts+'</select></div>'
     +'</div>',
     '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="saveStudentEdit(\''+id+'\')">حفظ</button>');
@@ -2937,6 +2964,13 @@ export function saveStudentEdit(id){
   s.country = (document.getElementById('editStudentCountry').value || '').trim();
   s.timezone = (document.getElementById('editStudentTimezone').value || '').trim();
   s.birthDate = (document.getElementById('editStudentBirthDate').value || '').trim();
+  var _sq2 = document.getElementById('editStudentSubQuran');
+  var _sa2 = document.getElementById('editStudentSubArabic');
+  var _si2 = document.getElementById('editStudentSubIslamic');
+  if(_sq2 || _sa2 || _si2){
+    var _anySub = (_sq2 && _sq2.checked) || (_sa2 && _sa2.checked) || (_si2 && _si2.checked);
+    s.subjects = _anySub ? { quran: !!(_sq2 && _sq2.checked), arabic: !!(_sa2 && _sa2.checked), islamic: !!(_si2 && _si2.checked) } : null;
+  }
   s.currentLevel = (document.getElementById('editStudentCurrentLevel').value || '').trim();
   if (nameChanged) {
     data.sessions.forEach(function(ses){
