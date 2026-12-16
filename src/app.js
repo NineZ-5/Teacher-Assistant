@@ -1113,7 +1113,7 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
     + '<select class="range-type-select" onchange="toggleRangeType(this)"><option value="ayat">آيات</option><option value="surahs">سور</option></select>'
     + '<div class="dropdown-container"><input type="text" class="surah-input main-surah" placeholder="السورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div>'
     + '<div class="range-inputs ayat-range"><input type="number" class="from-aya" placeholder="من" oninput="validateAya(this)"><input type="number" class="to-aya" placeholder="إلى" oninput="validateAya(this)"></div>'
-    + '<div class="range-inputs surahs-range" style="display:none"><div class="dropdown-container"><input type="text" class="surah-input to-surah" placeholder="إلى سورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div></div>'
+    + '<div class="range-inputs surahs-range" style="display:none"><div class="dropdown-container"><input type="text" class="surah-input to-surah" placeholder="إلى سورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div><input type="number" class="from-aya-first" placeholder="من آية" oninput="validateAya(this)"><input type="number" class="to-aya-last" placeholder="إلى آية" oninput="validateAya(this)"></div>'
     + removeBtn
     + '</div>';
 }
@@ -1277,6 +1277,8 @@ export function readRow(row){
   var fa = row.querySelector('.from-aya');
   var ta = row.querySelector('.to-aya');
   var ts = row.querySelector('.to-surah');
+  var ff = row.querySelector('.from-aya-first');
+  var tl = row.querySelector('.to-aya-last');
   return {
     type: type,
     form: 'surah-ayat',
@@ -1284,7 +1286,9 @@ export function readRow(row){
     mainSurah: row.querySelector('.main-surah').value,
     from: fa ? fa.value : '',
     to: ta ? ta.value : '',
-    toSurah: ts ? ts.value : ''
+    toSurah: ts ? ts.value : '',
+    fromFirst: ff ? ff.value : '',
+    toLast: tl ? tl.value : ''
   };
 }
 
@@ -1385,6 +1389,10 @@ export function fillRows(container, rows, isStudy, card){
         if(surahsRange) surahsRange.style.display = 'flex';
         var ts = row.querySelector('.to-surah');
         if(ts) ts.value = safe(r.toSurah);
+        var ff = row.querySelector('.from-aya-first');
+        if(ff) ff.value = safe(r.fromFirst);
+        var tl = row.querySelector('.to-aya-last');
+        if(tl) tl.value = safe(r.toLast);
       } else {
         if(ayatRange) ayatRange.style.display = 'flex';
         if(surahsRange) surahsRange.style.display = 'none';
@@ -4275,6 +4283,10 @@ export function syncCardRowsWithNewTypes(card, newTypes, renameMap){
           if(surahsRange) surahsRange.style.display = 'flex';
           var ts = row.querySelector('.to-surah');
           if(ts) ts.value = safe(rd.toSurah);
+          var ff = row.querySelector('.from-aya-first');
+          if(ff) ff.value = safe(rd.fromFirst);
+          var tl = row.querySelector('.to-aya-last');
+          if(tl) tl.value = safe(rd.toLast);
         } else {
           if(ayatRange) ayatRange.style.display = 'flex';
           if(surahsRange) surahsRange.style.display = 'none';

@@ -98,23 +98,39 @@ export function getRowText(row, customType, lang, onlineMap){
   if(rt === 'surahs'){
     var ts = row.querySelector('.to-surah');
     var toSurah = ts ? ts.value : '';
+    var ffEl = row.querySelector('.from-aya-first');
+    var tlEl = row.querySelector('.to-aya-last');
+    var ff = ffEl ? String(ffEl.value || '').trim() : '';
+    var tl = tlEl ? String(tlEl.value || '').trim() : '';
     if(isEn){
       var sEn = translateSurahName(surah, 'en');
       var tEn = toSurah ? translateSurahName(toSurah, 'en') : '';
       if(toSurah && toSurah !== surah){
         var namesEn = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
         var j1 = namesEn.indexOf(surah), j2 = namesEn.indexOf(toSurah);
+        if(ff && tl) return '⏺ ' + type + ' from Surah ' + sEn + ', ayah ' + ff + ' to the end, and Surah ' + tEn + ' from the start to ayah ' + tl;
+        if(ff) return '⏺ ' + type + ' from Surah ' + sEn + ', ayah ' + ff + ' to the end, and all of Surah ' + tEn;
+        if(tl) return '⏺ ' + type + ' from Surah ' + sEn + ', and Surah ' + tEn + ' from the start to ayah ' + tl;
         if(j1 !== -1 && j2 !== -1 && Math.abs(j2 - j1) === 1) return '⏺ ' + type + ' Surah ' + sEn + ' and Surah ' + tEn;
         return '⏺ ' + type + ' from Surah ' + sEn + ' to Surah ' + tEn;
       }
+      if(ff && tl) return '⏺ ' + type + ' Surah ' + sEn + ', ayah ' + ff + ' to ayah ' + tl;
+      if(ff) return '⏺ ' + type + ' Surah ' + sEn + ', from ayah ' + ff;
+      if(tl) return '⏺ ' + type + ' Surah ' + sEn + ', up to ayah ' + tl;
       return '⏺ ' + type + ' Surah ' + sEn + ' (Full Surah)';
     }
     if(toSurah && toSurah !== surah){
       var namesAr = (typeof window !== 'undefined' && window.surahNames) ? window.surahNames : [];
       var i1 = namesAr.indexOf(surah), i2 = namesAr.indexOf(toSurah);
+      if(ff && tl) return '⏺ ' + type + ' من سورة ' + surah + ' الآية ' + ff + ' إلى آخرها، وسورة ' + toSurah + ' من أولها إلى الآية ' + tl;
+      if(ff) return '⏺ ' + type + ' من سورة ' + surah + ' الآية ' + ff + ' إلى آخرها، وسورة ' + toSurah + ' كاملة';
+      if(tl) return '⏺ ' + type + ' من سورة ' + surah + '، وسورة ' + toSurah + ' من أولها إلى الآية ' + tl;
       if(i1 !== -1 && i2 !== -1 && Math.abs(i2 - i1) === 1) return '⏺ ' + type + ' سورة ' + surah + ' وسورة ' + toSurah;
       return '⏺ ' + type + ' من سورة ' + surah + ' إلى سورة ' + toSurah;
     }
+    if(ff && tl) return '⏺ ' + type + ' سورة ' + surah + ' من الآية ' + ff + ' إلى الآية ' + tl;
+    if(ff) return '⏺ ' + type + ' سورة ' + surah + ' من الآية ' + ff;
+    if(tl) return '⏺ ' + type + ' سورة ' + surah + ' إلى الآية ' + tl;
     return '⏺ ' + type + ' سورة ' + surah + ' كاملة';
   }
 
@@ -1447,7 +1463,11 @@ export function generateMonthlyDraft(ownerType, ownerId, year, month){
               txt = (row.text || '').trim();
             } else if(row.mainSurah){
               if(row.rangeType === 'surahs'){
-                txt = 'من سورة ' + row.mainSurah + (row.toSurah ? (' إلى سورة ' + row.toSurah) : '');
+                var sTxt = 'من سورة ' + row.mainSurah;
+                if(row.fromFirst) sTxt += ' من الآية ' + row.fromFirst;
+                if(row.toSurah) sTxt += ' إلى سورة ' + row.toSurah;
+                if(row.toLast) sTxt += ' حتى الآية ' + row.toLast;
+                txt = sTxt;
               } else {
                 txt = 'سورة ' + row.mainSurah;
                 if(row.from && row.to) txt += ' من الآية ' + row.from + ' حتى ' + row.to;
