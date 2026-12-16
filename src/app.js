@@ -1118,7 +1118,8 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
     + '<select class="range-type-select" onchange="toggleRangeType(this)"><option value="ayat">آيات</option><option value="surahs">سور</option></select>'
     + '<div class="dropdown-container"><input type="text" class="surah-input main-surah" placeholder="السورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div>'
     + '<div class="range-inputs ayat-range"><input type="number" class="from-aya" placeholder="من" oninput="validateAya(this)"><input type="number" class="to-aya" placeholder="إلى" oninput="validateAya(this)"></div>'
-    + '<div class="range-inputs surahs-range" style="display:none"><div class="dropdown-container"><input type="text" class="surah-input to-surah" placeholder="إلى سورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div><input type="number" class="from-aya-first" placeholder="من آية" oninput="validateAya(this)"><input type="number" class="to-aya-last" placeholder="إلى آية" oninput="validateAya(this)"></div>'
+    + '<div class="range-inputs surahs-range" style="display:none"><div class="dropdown-container"><input type="text" class="surah-input to-surah" placeholder="إلى سورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div></div>'
+    + '<div class="range-inputs surahs-ayat-range" style="display:none;flex:1 1 100%"><input type="number" class="from-aya-first" placeholder="من آية" oninput="validateAya(this)"><input type="number" class="to-aya-last" placeholder="إلى آية" oninput="validateAya(this)"></div>'
     + '<input type="number" class="row-grade" placeholder="الدرجة" min="0" max="10" step="0.5" oninput="updateStudentGradeFromRows(this)">'
     + removeBtn
     + '</div>';
@@ -1153,12 +1154,15 @@ export function toggleRangeType(sel){
   if(!row) return;
   var ar = row.querySelector('.ayat-range');
   var sr = row.querySelector('.surahs-range');
+  var sa = row.querySelector('.surahs-ayat-range');
   if(sel.value === 'ayat'){
     if(ar) ar.style.display = 'flex';
     if(sr) sr.style.display = 'none';
+    if(sa) sa.style.display = 'none';
   } else {
     if(ar) ar.style.display = 'none';
     if(sr) sr.style.display = 'flex';
+    if(sa) sa.style.display = 'flex';
   }
   scheduleSaveDraft();
 }
@@ -1394,7 +1398,9 @@ export function fillRows(container, rows, isStudy, card){
       var rangeSel = row.querySelector('.range-type-select');
       var ayatRange = row.querySelector('.ayat-range');
       var surahsRange = row.querySelector('.surahs-range');
+      var surahsAyatRange = row.querySelector('.surahs-ayat-range');
       var rt = r.rangeType || 'ayat';
+      if(surahsAyatRange) surahsAyatRange.style.display = (rt === 'surahs') ? 'flex' : 'none';
       if(rangeSel) rangeSel.value = rt;
       if(rt === 'surahs'){
         if(ayatRange) ayatRange.style.display = 'none';
@@ -4322,7 +4328,9 @@ export function syncCardRowsWithNewTypes(card, newTypes, renameMap){
         var rangeSel = row.querySelector('.range-type-select');
         var ayatRange = row.querySelector('.ayat-range');
         var surahsRange = row.querySelector('.surahs-range');
+        var surahsAyatRange = row.querySelector('.surahs-ayat-range');
         var rt = rd.rangeType || 'ayat';
+        if(surahsAyatRange) surahsAyatRange.style.display = (rt === 'surahs') ? 'flex' : 'none';
         if(rangeSel) rangeSel.value = rt;
         if(rt === 'surahs'){
           if(ayatRange) ayatRange.style.display = 'none';
