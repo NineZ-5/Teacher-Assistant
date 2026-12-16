@@ -198,6 +198,7 @@
 
         <div class="report-side sticky-side">
           <h2 style="display:flex;align-items:center;gap:6px"><span data-icon="file-text" data-icon-size="18"></span> التقرير النهائي</h2>
+          <div id="transMethodLine" style="display:none;font-size:.78rem;font-weight:600;margin:0 0 6px"></div>
           <textarea id="output" class="report-area" placeholder="سيظهر التقرير هنا..."></textarea>
           <p style="font-size:.72rem;color:var(--text-muted);margin:-4px 0 10px">يمكنك التعديل قبل النسخ أو الحفظ</p>
           <button class="btn btn-copy" onclick="copyReport()" style="width:100%;height:44px;margin-bottom:10px"><span data-icon="copy" data-icon-size="14"></span> نسخ النص</button>
@@ -552,6 +553,7 @@
   <div class="sheet-handle"></div>
   <div class="sheet-header"><h3 style="display:flex;align-items:center;gap:6px"><span data-icon="file-text" data-icon-size="16"></span> التقرير</h3><button class="sheet-close" onclick="closeReportSheet()">×</button></div>
   <div class="sheet-body">
+    <div id="sheetTransMethodLine" style="display:none;font-size:.78rem;font-weight:600;margin:0 0 6px"></div>
     <textarea id="sheetOutput" placeholder="سيظهر التقرير هنا..."></textarea>
     <p style="font-size:.72rem;color:var(--text-muted);margin:8px 0 0;text-align:center">يمكنك التعديل على النص مباشرة</p>
   </div>
