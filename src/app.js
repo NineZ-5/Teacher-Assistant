@@ -1109,6 +1109,7 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
     return '<div class="row-item surah-row free-text-row">'
       + '<select class="row-type-select" onchange="handleRowTypeChange(this)">' + options + '</select>'
       + '<input type="text" class="free-text-input" placeholder="نص حر...">'
+      + '<input type="number" class="row-grade" placeholder="الدرجة" min="0" max="10" step="0.5" oninput="updateStudentGradeFromRows(this)">'
       + removeBtn
       + '</div>';
   }
@@ -1118,6 +1119,7 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
     + '<div class="dropdown-container"><input type="text" class="surah-input main-surah" placeholder="السورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div>'
     + '<div class="range-inputs ayat-range"><input type="number" class="from-aya" placeholder="من" oninput="validateAya(this)"><input type="number" class="to-aya" placeholder="إلى" oninput="validateAya(this)"></div>'
     + '<div class="range-inputs surahs-range" style="display:none"><div class="dropdown-container"><input type="text" class="surah-input to-surah" placeholder="إلى سورة" oninput="handleSurahSearch(this)" onfocus="handleSurahSearch(this)"><div class="surah-dropdown"></div></div><input type="number" class="from-aya-first" placeholder="من آية" oninput="validateAya(this)"><input type="number" class="to-aya-last" placeholder="إلى آية" oninput="validateAya(this)"></div>'
+    + '<input type="number" class="row-grade" placeholder="الدرجة" min="0" max="10" step="0.5" oninput="updateStudentGradeFromRows(this)">'
     + removeBtn
     + '</div>';
 }
@@ -1279,7 +1281,7 @@ export function collectFormState(){
 export function readRow(row){
   var type = row.querySelector('.row-type-select').value;
   if(row.classList.contains('free-text-row')){
-    return { type: type, form: 'free-text', text: (row.querySelector('.free-text-input') || {}).value || '' };
+    return { type: type, form: 'free-text', text: (row.querySelector('.free-text-input') || {}).value || '', grade: (row.querySelector('.row-grade') || {}).value || '' };
   }
   var rangeSel = row.querySelector('.range-type-select');
   var rt = rangeSel ? rangeSel.value : 'ayat';
@@ -1297,7 +1299,8 @@ export function readRow(row){
     to: ta ? ta.value : '',
     toSurah: ts ? ts.value : '',
     fromFirst: ff ? ff.value : '',
-    toLast: tl ? tl.value : ''
+    toLast: tl ? tl.value : '',
+    grade: (row.querySelector('.row-grade') || {}).value || ''
   };
 }
 
@@ -1410,6 +1413,8 @@ export function fillRows(container, rows, isStudy, card){
         var ta = row.querySelector('.to-aya');
         if(ta) ta.value = safe(r.to);
       }
+      var grEl = row.querySelector('.row-grade');
+      if(grEl) grEl.value = safe(r.grade);
     }
     container.appendChild(row);
   });
@@ -4336,6 +4341,8 @@ export function syncCardRowsWithNewTypes(card, newTypes, renameMap){
           var ta = row.querySelector('.to-aya');
           if(ta) ta.value = safe(rd.to);
         }
+        var grEl = row.querySelector('.row-grade');
+        if(grEl) grEl.value = safe(rd.grade);
       }
       container.appendChild(row);
     });
@@ -4955,6 +4962,38 @@ export function getGradeScale(){
 
 export function getGradeNames(){
   return getGradeScale().map(function(r){ return r.name; });
+}
+
+export function updateStudentGradeFromRows(input){
+  var card = (input && input.closest) ? input.closest('.student-card') : null;
+  if(!card) return;
+  var vals = [];
+  card.querySelectorAll('.row-grade').forEach(function(el){
+    var v = parseFloat(el.value);
+    if(!isNaN(v)) vals.push(v);
+  });
+  if(!vals.length) return;
+  var sum = 0;
+  vals.forEach(function(v){ sum += v; });
+  var avg = sum / vals.length;
+  var rounded = Math.ceil(avg - 0.5);
+  if(rounded < 0) rounded = 0;
+  var scale = getGradeScale();
+  var name = scale.length ? scale[scale.length - 1].name : '';
+  for(var i = 0; i < scale.length; i++){
+    if(rounded >= scale[i].min){ name = scale[i].name; break; }
+  }
+  var sel = card.querySelector('.student-level');
+  if(!sel || !name) return;
+  var found = false;
+  for(var j = 0; j < sel.options.length; j++){ if(sel.options[j].value === name) found = true; }
+  if(!found){
+    var o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    sel.appendChild(o);
+  }
+  sel.value = name;
 }
 
 export function renderGradeScaleSettings(){
@@ -6524,6 +6563,7 @@ if (typeof window !== 'undefined') {
   saveNotificationSettings,
   saveGradeScale,
   resetGradeScale,
+  updateStudentGradeFromRows,
   renderGradeScaleSettings,
   getGradeScale,
   formatReminderOffset,
