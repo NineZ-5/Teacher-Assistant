@@ -916,6 +916,9 @@ export function switchSettingsSub(sub){
   if (sub === 'colors') {
     renderColorEditor();
   }
+  if (sub === 'appearance') {
+    renderCustomThemes();
+  }
   if (sub === 'data' && typeof updateStorageInfo === 'function') {
     setTimeout(updateStorageInfo, 100);
   }
@@ -5180,6 +5183,91 @@ function _miniPreview(pal, v){
     + '</div></div>';
 }
 
+function _hexOf(v){
+  var s = String(v || '').trim();
+  if(/^#[0-9a-fA-F]{6}$/.test(s)) return s;
+  if(/^#[0-9a-fA-F]{3}$/.test(s)) return '#' + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2) + s.charAt(3) + s.charAt(3);
+  var m = s.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if(m){
+    var h = function(n){ var x = parseInt(n, 10).toString(16); return x.length === 1 ? ('0' + x) : x; };
+    return '#' + h(m[1]) + h(m[2]) + h(m[3]);
+  }
+  return '';
+}
+
+function _capturePalette(mode){
+  var out = {};
+  var stored = _colorPalette(mode);
+  COLOR_VARS.forEach(function(v){
+    out[v.k] = stored[v.k] || _hexOf(_themeColor(v.k)) || '#000000';
+  });
+  return out;
+}
+
+export function openSaveCustomThemeModal(){
+  openGenericModal('حفظ الثيم', '<div class="form-field"><label>اسم الثيم</label><input type="text" id="customThemeName" placeholder="مثال: ثيمي الأخضر"></div>', '<button class="btn btn-secondary" onclick="closeGenericModal()">إلغاء</button><button class="btn btn-primary" style="width:auto;margin:0" onclick="saveCustomTheme()">حفظ</button>');
+  setTimeout(function(){ var i = document.getElementById('customThemeName'); if(i) i.focus(); }, 50);
+}
+
+export function saveCustomTheme(){
+  var el = document.getElementById('customThemeName');
+  var nm = el ? String(el.value || '').trim() : '';
+  if(!nm){ showNotify('اكتب اسم للثيم'); return; }
+  if(!data.settings) data.settings = {};
+  if(!Array.isArray(data.settings.customThemes)) data.settings.customThemes = [];
+  data.settings.customThemes.push({ id: genId(), name: nm, day: _capturePalette('day'), night: _capturePalette('night') });
+  saveData();
+  closeGenericModal();
+  renderCustomThemes();
+  showNotify('✅ اتحفظ الثيم');
+}
+
+export function applyCustomTheme(id){
+  var list = (data.settings && Array.isArray(data.settings.customThemes)) ? data.settings.customThemes : [];
+  var t = list.find(function(x){ return x.id === id; });
+  if(!t) return;
+  if(!data.settings.customColors) data.settings.customColors = { day: {}, night: {} };
+  data.settings.customColors = { day: deepClone(t.day || {}), night: deepClone(t.night || {}) };
+  saveData();
+  applyDesignTheme(data.settings.designTheme || 'teal');
+  renderCustomThemes();
+  showNotify('🎨 ' + t.name);
+}
+
+export function deleteCustomTheme(id){
+  if(!data.settings || !Array.isArray(data.settings.customThemes)) return;
+  data.settings.customThemes = data.settings.customThemes.filter(function(x){ return x.id !== id; });
+  saveData();
+  renderCustomThemes();
+  showNotify('تم حذف الثيم');
+}
+
+export function renderCustomThemes(){
+  var box = document.getElementById('customThemesGrid');
+  if(!box) return;
+  var list = (data.settings && Array.isArray(data.settings.customThemes)) ? data.settings.customThemes : [];
+  if(!list.length){ box.innerHTML = ''; return; }
+  var html = '';
+  list.forEach(function(t){
+    var p = t.day || {};
+    var bg = p['--bg-primary'] || '#0a0a0b';
+    var card = p['--card-bg'] || '#141416';
+    var surface = p['--bg-surface'] || '#141416';
+    var border = p['--card-border'] || '#26262a';
+    var accent = p['--accent-green'] || '#2dd4bf';
+    var muted = p['--text-muted'] || '#71717a';
+    html += '<div>'
+      + '<button class="theme-card" onclick="applyCustomTheme(\'' + t.id + '\')">'
+      + '<div class="theme-preview" style="background:' + bg + ';border:1px solid ' + border + '"><div class="tp-side" style="background:' + card + '"><div style="background:' + accent + '"></div><div style="background:' + muted + '"></div><div style="background:' + muted + '"></div></div><div class="tp-main" style="background:' + surface + '"><div style="background:' + accent + '"></div><div style="background:' + border + '"></div><div style="background:' + border + '"></div></div></div>'
+      + '<div class="theme-name"><span class="theme-dot" style="background:' + accent + '"></span>' + escapeHtml(t.name) + '</div>'
+      + '<div class="theme-desc">ثيم مخصص</div>'
+      + '</button>'
+      + '<div style="text-align:center;margin-top:4px"><span style="font-size:.72rem;color:var(--danger);cursor:pointer" onclick="deleteCustomTheme(\'' + t.id + '\')">حذف</span></div>'
+      + '</div>';
+  });
+  box.innerHTML = html;
+}
+
 export function renderColorEditor(){
   var box = document.getElementById('colorRows');
   if(!box) return;
@@ -6846,6 +6934,11 @@ if (typeof window !== 'undefined') {
   renderGradeScaleSettings,
   getGradeScale,
   renderColorEditor,
+  openSaveCustomThemeModal,
+  saveCustomTheme,
+  applyCustomTheme,
+  deleteCustomTheme,
+  renderCustomThemes,
   setColorMode,
   onColorPick,
   resetCustomColors,
