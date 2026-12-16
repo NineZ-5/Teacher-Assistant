@@ -257,6 +257,7 @@ export function applyDesignTheme(themeId){
     var colors = {mint:'#fafafa',teal:'#0a0a0b',ocean:'#f8fafc',indigo:'#0a0a0f',ember:'#0f0c0a'};
     meta.setAttribute('content', colors[id] || '#0a0a0b');
   }
+  applyCustomColors();
 }
 
 export function changeDesignTheme(themeId){
@@ -883,7 +884,8 @@ export function switchSettingsSub(sub){
     appearance: 'المظهر والتصميم',
     notifications: 'التنبيهات',
     data: 'البيانات والمزامنة',
-    grading: 'التقييم'
+    grading: 'التقييم',
+    colors: 'الألوان'
   };
   if (!currentSettingsSubPage) pushAppNavState('settings-' + sub);
   currentSettingsSubPage = sub;
@@ -910,6 +912,9 @@ export function switchSettingsSub(sub){
   }
   if (sub === 'grading') {
     renderGradeScaleSettings();
+  }
+  if (sub === 'colors') {
+    renderColorEditor();
   }
   if (sub === 'data' && typeof updateStorageInfo === 'function') {
     setTimeout(updateStorageInfo, 100);
@@ -5083,6 +5088,126 @@ export function deleteRowSuffix(i){
   openRowSuffixes(_suffixCard);
 }
 
+var COLOR_VARS = [
+  { g: 'الخلفيات', k: '--bg-primary', l: 'خلفية الصفحة' },
+  { g: 'الخلفيات', k: '--bg-surface', l: 'سطح' },
+  { g: 'الخلفيات', k: '--bg-surface-2', l: 'سطح ٢' },
+  { g: 'الخلفيات', k: '--bg-input', l: 'خلفية الحقول' },
+  { g: 'النصوص', k: '--text-primary', l: 'نص أساسي' },
+  { g: 'النصوص', k: '--text-secondary', l: 'نص ثانوي' },
+  { g: 'النصوص', k: '--text-muted', l: 'نص باهت' },
+  { g: 'الكروت والحدود', k: '--card-bg', l: 'خلفية الكارت' },
+  { g: 'الكروت والحدود', k: '--card-border', l: 'حد الكارت' },
+  { g: 'الكروت والحدود', k: '--card-border-strong', l: 'حد قوي' },
+  { g: 'الكروت والحدود', k: '--card-secondary-bg', l: 'كارت ثانوي' },
+  { g: 'الكروت والحدود', k: '--input-bg', l: 'خلفية الإدخال' },
+  { g: 'الكروت والحدود', k: '--input-border', l: 'حد الإدخال' },
+  { g: 'الألوان الأساسية', k: '--accent-green', l: 'الأساسي' },
+  { g: 'الألوان الأساسية', k: '--accent-green-hover', l: 'الأساسي عند المرور' },
+  { g: 'الألوان الأساسية', k: '--accent-blue', l: 'أزرق' },
+  { g: 'الألوان الأساسية', k: '--accent-blue-hover', l: 'أزرق عند المرور' },
+  { g: 'الألوان الأساسية', k: '--accent-red', l: 'أحمر' },
+  { g: 'الألوان الأساسية', k: '--accent-red-hover', l: 'أحمر عند المرور' },
+  { g: 'الألوان الأساسية', k: '--accent-amber', l: 'كهرماني' },
+  { g: 'الألوان الأساسية', k: '--accent-amber-hover', l: 'كهرماني عند المرور' },
+  { g: 'حالات', k: '--success', l: 'نجاح' },
+  { g: 'حالات', k: '--warning', l: 'تحذير' },
+  { g: 'حالات', k: '--danger', l: 'خطر' },
+  { g: 'حالات', k: '--info', l: 'معلومة' }
+];
+
+var _colorMode = 'day';
+
+function _currentColorMode(){ return isDayTime() ? 'day' : 'night'; }
+
+function _colorPalette(mode){
+  var all = (data && data.settings) ? data.settings.customColors : null;
+  return (all && all[mode]) ? all[mode] : {};
+}
+
+function _themeColor(key){
+  try {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(key);
+    return (v || '').trim();
+  } catch(e){ return ''; }
+}
+
+export function applyCustomColors(){
+  var root = document.documentElement;
+  COLOR_VARS.forEach(function(v){ root.style.removeProperty(v.k); });
+  var pal = _colorPalette(_currentColorMode());
+  COLOR_VARS.forEach(function(v){ if(pal[v.k]) root.style.setProperty(v.k, pal[v.k]); });
+}
+
+export function setColorMode(mode){
+  _colorMode = (mode === 'night') ? 'night' : 'day';
+  renderColorEditor();
+}
+
+export function renderColorEditor(){
+  var box = document.getElementById('colorRows');
+  if(!box) return;
+  var dayBtn = document.getElementById('colorModeDayBtn');
+  var nightBtn = document.getElementById('colorModeNightBtn');
+  if(dayBtn) dayBtn.classList.toggle('btn-primary', _colorMode === 'day');
+  if(nightBtn) nightBtn.classList.toggle('btn-primary', _colorMode === 'night');
+  var pal = _colorPalette(_colorMode);
+  var html = '';
+  var lastGroup = '';
+  COLOR_VARS.forEach(function(v){
+    if(v.g !== lastGroup){
+      lastGroup = v.g;
+      html += '<div style="font-weight:700;font-size:.85rem;margin:14px 0 6px;color:var(--text-secondary)">' + v.g + '</div>';
+    }
+    var val = pal[v.k] || _themeColor(v.k) || '#000000';
+    html += '<div class="form-row-2">'
+      + '<div class="form-field"><label>' + v.l + '</label><input type="color" value="' + escapeAttr(val) + '" oninput="onColorPick(\'' + v.k + '\', this.value)"></div>'
+      + '<div class="form-field"><label>HEX</label><input type="text" value="' + escapeAttr(val) + '" onchange="onColorPick(\'' + v.k + '\', this.value)"></div>'
+      + '</div>';
+  });
+  box.innerHTML = html;
+  var pv = document.getElementById('colorPreview');
+  if(pv){
+    var bg = pal['--bg-primary'] || _themeColor('--bg-primary') || '#0a0a0b';
+    var card = pal['--card-bg'] || _themeColor('--card-bg') || '#141416';
+    var txt = pal['--text-primary'] || _themeColor('--text-primary') || '#fafafa';
+    var sub = pal['--text-secondary'] || _themeColor('--text-secondary') || '#a1a1aa';
+    var acc = pal['--accent-green'] || _themeColor('--accent-green') || '#2dd4bf';
+    pv.style.background = bg;
+    pv.style.borderColor = pal['--card-border'] || _themeColor('--card-border') || '#26262a';
+    var t1 = document.getElementById('colorPreviewTitle');
+    var t2 = document.getElementById('colorPreviewText');
+    var b1 = document.getElementById('colorPreviewBtn');
+    if(t1){ t1.style.color = txt; }
+    if(t2){ t2.style.color = sub; }
+    if(b1){ b1.style.background = card; b1.style.color = acc; }
+  }
+}
+
+export function onColorPick(key, val){
+  if(!key) return;
+  var v = String(val || '').trim();
+  if(!v) return;
+  if(v.charAt(0) !== '#') v = '#' + v;
+  if(!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) return;
+  if(!data.settings) data.settings = {};
+  if(!data.settings.customColors) data.settings.customColors = { day: {}, night: {} };
+  if(!data.settings.customColors[_colorMode]) data.settings.customColors[_colorMode] = {};
+  data.settings.customColors[_colorMode][key] = v;
+  if(_colorMode === _currentColorMode()) applyCustomColors();
+  renderColorEditor();
+  saveData();
+}
+
+export function resetCustomColors(){
+  if(!data.settings) data.settings = {};
+  data.settings.customColors = { day: {}, night: {} };
+  applyCustomColors();
+  renderColorEditor();
+  saveData();
+  showNotify('↩️ رجعنا ألوان الثيم الأصلي');
+}
+
 export function updateStudentGradeFromRows(input){
   var card = (input && input.closest) ? input.closest('.student-card') : null;
   if(!card) return;
@@ -6694,6 +6819,11 @@ if (typeof window !== 'undefined') {
   deleteRowSuffix,
   renderGradeScaleSettings,
   getGradeScale,
+  renderColorEditor,
+  setColorMode,
+  onColorPick,
+  resetCustomColors,
+  applyCustomColors,
   formatReminderOffset,
   renderNotifRemindersSettings,
   addNotifReminder,
