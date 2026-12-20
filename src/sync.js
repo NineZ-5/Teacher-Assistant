@@ -654,14 +654,14 @@ export function refreshUIIfNeeded(table) {
       if (typeof window.renderStudentsList === 'function') window.renderStudentsList();
       if (window.currentViewGroupId && typeof window.openGroupDetail === 'function') {
         if ((data.groups || []).find(function(g) { return g.id === window.currentViewGroupId; })) {
-          window.openGroupDetail(window.currentViewGroupId);
+          window.openGroupDetail(window.currentViewGroupId, { animate: false });
         } else if (typeof window.backToGroups === 'function') {
           window.backToGroups();
         }
       }
       if (window.currentViewStudentId && typeof window.openStudentDetail === 'function') {
         if ((data.students || []).find(function(s) { return s.id === window.currentViewStudentId; })) {
-          window.openStudentDetail(window.currentViewStudentId, window.studentBackTarget);
+          window.openStudentDetail(window.currentViewStudentId, window.studentBackTarget, { animate: false });
         } else if (typeof window.backToStudents === 'function') {
           window.backToStudents();
         }

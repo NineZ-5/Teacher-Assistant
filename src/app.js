@@ -2588,7 +2588,8 @@ export function createGroup(){
   showNotify('تم إنشاء المجموعة');
 }
 
-export function openGroupDetail(id){
+export function openGroupDetail(id, opts){
+  var _animate = !(opts && opts.animate === false);
   var g = data.groups.find(function(x){ return x.id === id; }); if(!g) return;
   var isSameGroup = (id === currentViewGroupId);
   if (!isSameGroup) {
@@ -2612,7 +2613,7 @@ export function openGroupDetail(id){
 
   if (currentGroupSubPage === null) {
     var schedBadge = schedCount + ' موعد' + (excCount ? ' · ' + excCount + ' استثناء' : '');
-    detail.innerHTML = '<div class="page-slide-in">'
+    detail.innerHTML = '<div' + (_animate ? ' class="page-slide-in"' : '') + '>'
       + '<div class="detail-header"><button class="btn btn-secondary btn-sm" onclick="backToGroups()">' + svgIcon('arrow-right', 14) + ' رجوع</button><h2>' + svgIcon('folder-open', 20) + ' ' + escapeHtml(g.name) + '</h2><div class="btn-row"><button class="btn btn-secondary btn-sm" onclick="editGroup(\''+g.id+'\')">' + svgIcon('edit-3', 12) + ' تعديل</button><button class="btn btn-danger btn-sm" onclick="deleteGroup(\''+g.id+'\')">' + svgIcon('trash-2', 12) + '</button></div></div>'
       + '<div class="detail-meta"><span>' + svgIcon('user', 12) + ' ' + students.length + ' طالب</span><span>' + svgIcon('calendar', 12) + ' ' + sessions.length + ' حصة</span>' + (g.teacherName ? '<span>' + svgIcon('graduation-cap', 12) + ' ' + escapeHtml(g.teacherName) + '</span>' : '') + locMeta + linkMeta + '</div>'
       + '<div style="margin-bottom:20px"><button class="btn btn-primary" style="width:auto;margin:0" onclick="newSessionForGroup(\''+g.id+'\')">' + svgIcon('plus', 14) + ' حصة جديدة</button></div>'
@@ -2672,7 +2673,7 @@ export function openGroupDetail(id){
         + '<div class="detail-section"><h3><span>' + svgIcon('list', 14) + ' أنواع السطور</span><button class="btn btn-primary btn-sm" onclick="openRowTypeEditor(\'group\', \''+g.id+'\', null)">' + svgIcon('plus', 12) + ' نوع</button></h3><div id="groupRowTypesContainer">' + renderOwnerRowTypes('group', g.id) + '</div></div>'
         + '<div class="detail-section"><h3><span>' + svgIcon('pin', 14) + ' نصوص ثابتة</span><button class="btn btn-primary btn-sm" onclick="openStaticTextEditor(\'group\', \''+g.id+'\', null)">' + svgIcon('plus', 12) + ' نص</button></h3><div id="groupStaticTextsContainer">' + renderStaticTexts('group', g.id) + '</div></div>';
     }
-    detail.innerHTML = '<div class="page-slide-in">'
+    detail.innerHTML = '<div' + (_animate ? ' class="page-slide-in"' : '') + '>'
       + '<div class="subpage-header">'
       + '<button type="button" class="btn btn-secondary btn-sm" onclick="backToGroupMain()">' + svgIcon('arrow-right', 14) + ' رجوع للمجموعة</button>'
       + '<div style="flex:1;min-width:0">'
@@ -2845,7 +2846,8 @@ export function renderStudentsList(){
 }
 
 /* ═══════════════ STUDENT DETAIL (FIX 4 APPLIED) ═══════════════ */
-export function openStudentDetail(id, fromGroupId){
+export function openStudentDetail(id, fromGroupId, opts){
+  var _animate = !(opts && opts.animate === false);
   var s = data.students.find(function(x){ return x.id === id; }); if(!s) return;
   var isSameStudent = (id === currentViewStudentId);
   if (!isSameStudent) {
@@ -2881,7 +2883,7 @@ export function openStudentDetail(id, fromGroupId){
     var genderDisplay = '<span>' + svgIcon('user', 12) + ' ' + (s.gender === 'female' ? 'طالبة' : 'طالب') + '</span>';
     var metaExtra = [genderDisplay, guardianDisplay, phoneDisplay, countryDisplay, levelDisplay, birthDisplay].filter(Boolean).join('');
 
-    detail.innerHTML = '<div class="page-slide-in">'
+    detail.innerHTML = '<div' + (_animate ? ' class="page-slide-in"' : '') + '>'
       + '<div class="detail-header"><button class="btn btn-secondary btn-sm" onclick="backFromStudentDetail()">' + svgIcon('arrow-right', 14) + ' رجوع</button><h2>' + svgIcon('user', 20) + ' ' + escapeHtml(s.name) + '</h2><div class="btn-row"><button class="btn btn-secondary btn-sm" onclick="editStudent(\''+s.id+'\')">' + svgIcon('edit-3', 12) + ' تعديل</button><button class="btn btn-danger btn-sm" data-student-id="' + s.id + '" onclick="deleteStudent(this.dataset.studentId)">' + svgIcon('trash-2', 12) + '</button></div></div>'
       + '<div class="detail-meta"><span>' + svgIcon('folder-open', 12) + ' ' + escapeHtml(g?g.name:'—') + '</span><span>' + svgIcon('calendar', 12) + ' ' + sessions.length + ' حصة</span>' + metaExtra + '</div>'
       + '<div class="nav-menu-list">'
@@ -2920,7 +2922,7 @@ export function openStudentDetail(id, fromGroupId){
         + '<div class="detail-section"><h3><span>' + svgIcon('list', 14) + ' أنواع السطور</span><button class="btn btn-primary btn-sm" onclick="openRowTypeEditor(\'student\', \''+s.id+'\', null)">' + svgIcon('plus', 12) + ' نوع</button></h3><div id="studentRowTypesContainer">' + renderOwnerRowTypes('student', s.id) + '</div></div>'
         + '<div class="detail-section"><h3><span>' + svgIcon('pin', 14) + ' نصوص ثابتة</span><button class="btn btn-primary btn-sm" onclick="openStaticTextEditor(\'student\', \''+s.id+'\', null)">' + svgIcon('plus', 12) + ' نص</button></h3><div id="studentStaticTextsContainer">' + renderStaticTexts('student', s.id) + '</div></div>';
     }
-    detail.innerHTML = '<div class="page-slide-in">'
+    detail.innerHTML = '<div' + (_animate ? ' class="page-slide-in"' : '') + '>'
       + '<div class="subpage-header">'
       + '<button type="button" class="btn btn-secondary btn-sm" onclick="backToStudentMain()">' + svgIcon('arrow-right', 14) + ' رجوع للطالب</button>'
       + '<div style="flex:1;min-width:0">'
