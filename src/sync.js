@@ -536,6 +536,7 @@ export function convertRemoteToLocal(table, remote) {
       constants: remote.constants || [],
       schedule: remote.schedule || [],
       reportSettings: remote.report_settings || { customRowTypes: [], staticTexts: [] },
+      subjects: remote.subjects || (function(){ var l = (data.groups || []).find(function(x){ return x && x.id === remote.id; }); return (l && l.subjects) || null; })(),
       updated_at: remote.updated_at || null
     };
   }
@@ -554,6 +555,7 @@ export function convertRemoteToLocal(table, remote) {
       constants: remote.constants || [],
       staticTexts: remote.static_texts || [],
       reportSettings: remote.report_settings || {},
+      subjects: remote.subjects || (function(){ var l = (data.students || []).find(function(x){ return x && x.id === remote.id; }); return (l && l.subjects) || null; })(),
       notes: remote.notes || '',
       updated_at: remote.updated_at || null
     };
@@ -872,6 +874,7 @@ export async function uploadToCloud(silent) {
           id: g.id, user_id: user.id, name: g.name, teacher_name: g.teacherName || '',
           timezone: g.timezone || '', link: g.link || '', location: g.location || '',
           constants: g.constants || [], schedule: g.schedule || [],
+          subjects: g.subjects || null,
           report_settings: g.reportSettings || {}, is_deleted: false,
           updated_at: nowISO
         };
@@ -891,6 +894,7 @@ export async function uploadToCloud(silent) {
           birth_date: s.birthDate || null, current_level: s.currentLevel || '',
           gender: s.gender || 'male',
           constants: s.constants || [], static_texts: s.staticTexts || [], report_settings: s.reportSettings || {},
+          subjects: s.subjects || null,
           notes: s.notes || '', is_deleted: false,
           updated_at: nowISO
         };
