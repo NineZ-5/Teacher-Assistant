@@ -1115,7 +1115,7 @@ export function renderRow(sectionType, defaultLabel, form, rowTypesOverride){
   form = form || 'surah-ayat';
   var isStudy = sectionType === 'study';
   var options = buildTypeOptions(isStudy, defaultLabel, rowTypesOverride);
-  var removeBtn = '<button class="remove-sm" onclick="removeRow(this)" title="حذف">' + svgIcon('x', 14) + '</button>';
+  var removeBtn = '<div class="remove-sm-wrap"><button class="remove-sm" onclick="removeRow(this)" title="حذف">' + svgIcon('x', 14) + '</button></div>';
   if(form === 'free-text'){
     return '<div class="row-item surah-row free-text-row" data-rowid="' + genId() + '">'
       + '<select class="row-type-select" onchange="handleRowTypeChange(this)">' + options + '</select>'
@@ -1876,6 +1876,17 @@ export async function resolveFormOrReportContext(reportText){
   return buildExtractedState(p);
 }
 
+function _showSaveToast(msg){
+  var old = document.getElementById('saveToast');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  var d = document.createElement('div');
+  d.id = 'saveToast';
+  d.textContent = msg;
+  d.setAttribute('style', 'position:fixed;left:50%;transform:translateX(-50%);bottom:110px;z-index:999999;background:#16a34a;color:#fff;padding:12px 22px;border-radius:24px;font-weight:700;font-size:.9rem;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center');
+  document.body.appendChild(d);
+  setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 3500);
+}
+
 export async function saveSession(btn){
   try {
     if (data.activeTimer) stopLessonTimer(true);
@@ -1973,8 +1984,14 @@ export async function saveSession(btn){
     var saved = await saveDataAsync();
     if (saved) {
       _draftUnsaved = false;
-      showNotify('✅ تم حفظ الحصة');
+      _showSaveToast('✅ تم حفظ الحصة');
       if (btn) showSaveSuccess(btn);
+      var _sl = document.getElementById('saveStatusLine');
+      if (_sl) {
+        var _now = new Date();
+        _sl.textContent = '✅ آخر حفظ: ' + ('0' + _now.getHours()).slice(-2) + ':' + ('0' + _now.getMinutes()).slice(-2);
+        _sl.style.display = 'block';
+      }
     }
 
     if(document.getElementById('tab-home').classList.contains('active')) renderHome();
