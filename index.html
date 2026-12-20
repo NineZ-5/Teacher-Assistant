@@ -197,7 +197,8 @@
             <button type="button" class="btn-lg primary" onclick="generateReport('ar')"><span data-icon="file-text" data-icon-size="16"></span> تقرير عربي</button>
             <button type="button" class="btn-lg secondary" id="btnGenReportEn" onclick="generateReport('en')"><span data-icon="globe" data-icon-size="16"></span> تقرير إنجليزي</button>
           </div>
-          <button type="button" class="btn-lg secondary" onclick="saveSession(this)" style="width:100%;margin-bottom:14px;border:1px solid var(--card-border)"><span data-icon="save" data-icon-size="16"></span> حفظ</button>
+          <button type="button" class="btn-lg secondary" onclick="saveSession(this)" style="width:100%;margin-bottom:8px;border:1px solid var(--card-border)"><span data-icon="save" data-icon-size="16"></span> حفظ</button>
+          <div id="saveStatusLine" style="display:none;font-size:.78rem;color:var(--accent-green);text-align:center;margin:0 0 12px"></div>
           <button class="btn btn-secondary mobile-only" onclick="openReportSheet()" style="width:100%;margin-bottom:10px"><span data-icon="file-text" data-icon-size="14"></span> عرض التقرير</button>
           <button class="btn btn-secondary" onclick="clearForm()" style="width:100%;margin-bottom:10px"><span data-icon="refresh" data-icon-size="14"></span> بدء حصة جديدة</button>
         </div>
