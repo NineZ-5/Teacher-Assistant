@@ -65,6 +65,10 @@ import {
   currentUser,
   getCurrentUser,
   checkSession,
+  startFirstSync,
+  markLocalDataReady,
+  waitForFirstSync,
+  isSessionsPullReady,
   showAuthOverlay,
   skipAuth,
   handleAuth,
@@ -5754,6 +5758,7 @@ export function checkUpcomingReminder(){
     }
   }
 
+  if (!isSessionsPullReady()) return;
   _activeBellData.missingReports.forEach(function(item){
     if (item.dateISO !== todayISO && item.dateISO !== yesterdayISO) return;
     var repKey = item.key + '_missing_rep';
@@ -5773,7 +5778,7 @@ export function checkUpcomingReminder(){
 export function startReminderInterval(){
   if(reminderInterval) clearInterval(reminderInterval);
   reminderInterval = setInterval(checkUpcomingReminder, 30000);
-  checkUpcomingReminder();
+  waitForFirstSync(3000).then(function(){ checkUpcomingReminder(); });
 }
 
 /* ═══════════════ ICS EXPORT ═══════════════ */
@@ -6518,9 +6523,12 @@ export async function initApp(){
   try {
     migrateOldData();
     loadPendingDeletes();
+    startFirstSync();
     await initDataLayer();
     await loadData();
     if (migrateInvalidUUIDs()){ console.log('🔧 Cleaned invalid UUIDs before sync'); }
+    markLocalDataReady();
+    await waitForFirstSync(3000);
     loadFavorites();
     if(data.settings.themeMode === 'auto'){
       data.settings.designTheme = isDayTime()
@@ -6612,8 +6620,7 @@ export async function initApp(){
       }
     }, 30000);
 
-    // التحقق من جلسة Supabase
-    setTimeout(checkSession, 500);
+    // جلسة Supabase بدأت مع تحميل البيانات المحلية في بداية initApp
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', function(ev){

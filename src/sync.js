@@ -840,6 +840,8 @@ export async function checkSession() {
       if (overlay) overlay.style.display = 'none';
 
       // تنزيل ومزامنة ذكية صامتة دائماً عند فتح التطبيق بغض النظر عن وجود بيانات محلية
+      _pullAttempted = true;
+      await _waitLocalData();
       await downloadFromCloud(true);
     } else {
       showAuthOverlay();
@@ -848,6 +850,80 @@ export async function checkSession() {
     console.error('Session check failed:', e);
     showAuthOverlay();
   }
+}
+
+// ═══════════════ FIRST SYNC (STARTUP GATE) ═══════════════
+var _firstSyncPromise = null;
+var _syncRunning = false;
+var _sessionsReady = false;
+var _pullAttempted = false;
+var _firstSyncRetryTimer = null;
+var _localDataReady = false;
+var _localDataReadyResolve = null;
+
+export function markLocalDataReady(){
+  _localDataReady = true;
+  if (_localDataReadyResolve) { var _r = _localDataReadyResolve; _localDataReadyResolve = null; _r(); }
+}
+
+function _waitLocalData(){
+  if (_localDataReady) return Promise.resolve();
+  return new Promise(function(res){ _localDataReadyResolve = res; });
+}
+
+export function isSessionsPullReady(){
+  if (_sessionsReady) return true;
+  if (!supabaseClient) return true;
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('quran_skip_auth') === 'true') return true;
+  if (!currentUser) return true;
+  return false;
+}
+
+function _updateSyncIndicator(){
+  if (typeof document === 'undefined') return;
+  var el = document.getElementById('syncIndicator');
+  if (el) el.style.display = _syncRunning ? 'inline-flex' : 'none';
+}
+
+function _firstSyncFailed(){
+  if (_firstSyncRetryTimer) return;
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    showNotify('تعذّر تحديث البيانات، ستتم المحاولة مرة أخرى');
+  }
+  _firstSyncRetryTimer = setTimeout(function(){
+    _firstSyncRetryTimer = null;
+    if (_sessionsReady) return;
+    _syncRunning = true;
+    _updateSyncIndicator();
+    checkSession().then(function(){
+      _syncRunning = false;
+      _updateSyncIndicator();
+    }).catch(function(){
+      _syncRunning = false;
+      _updateSyncIndicator();
+    });
+  }, 15000);
+}
+
+export function startFirstSync(){
+  if (_firstSyncPromise) return _firstSyncPromise;
+  _syncRunning = true;
+  _updateSyncIndicator();
+  _firstSyncPromise = checkSession().then(function(){
+    _syncRunning = false;
+    _updateSyncIndicator();
+    if (_pullAttempted && !_sessionsReady) _firstSyncFailed();
+  }).catch(function(){
+    _syncRunning = false;
+    _updateSyncIndicator();
+    if (_pullAttempted && !_sessionsReady) _firstSyncFailed();
+  });
+  return _firstSyncPromise;
+}
+
+export function waitForFirstSync(ms){
+  var p = _firstSyncPromise || startFirstSync();
+  return Promise.race([p, new Promise(function(res){ setTimeout(res, (typeof ms === 'number' && ms > 0) ? ms : 3000); })]);
 }
 
 // ═══════════════ UPLOAD TO CLOUD ═══════════════
@@ -1035,6 +1111,7 @@ async function _runDownloadFromCloud(silent) {
         console.log('السحابة فارغة، سيتم رفع البيانات المحلية تلقائياً...');
         await uploadToCloud(isSilent);
       }
+      _sessionsReady = true;
       return true;
     }
 
@@ -1129,6 +1206,8 @@ async function _runDownloadFromCloud(silent) {
       data.appointments = deduplicateAppointments(remoteAppointments);
       data.monthlyReports = remoteReports;
     }
+
+    _sessionsReady = true;
 
     // 6. سحب الإعدادات (Settings)
     const { data: profileData, error: profileErr } = await fetchWithTimeout(
