@@ -351,14 +351,25 @@ export async function callGeminiGenerateJson(apiKey, promptText){
   for (var i = 0; i < models.length; i++) {
     var model = models[i];
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
-    var res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: { responseMimeType: 'application/json' }
-      })
-    });
+    var ctrl = new AbortController();
+    var to = setTimeout(function(){ ctrl.abort(); }, 8000);
+    var res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        }),
+        signal: ctrl.signal
+      });
+    } catch (fetchErr) {
+      lastErr = fetchErr;
+      throw fetchErr;
+    } finally {
+      clearTimeout(to);
+    }
     if (res.status === 404 && i < models.length - 1) {
       lastErr = new Error('Model not found: ' + model);
       continue;

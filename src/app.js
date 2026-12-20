@@ -263,16 +263,17 @@ export function applyDesignTheme(themeId){
 export function changeDesignTheme(themeId){
   if (!data.settings) data.settings = {};
   data.settings.designTheme = themeId;
-  data.settings.customColors = { day: {}, night: {} };
+  data.settings.customThemeId = null;
   saveData();
   applyDesignTheme(themeId);
   updateThemeSelector();
+  renderCustomThemes();
   showNotify('🎨 تم تطبيق التصميم');
 }
 
 export function updateThemeSelector(){
-  document.querySelectorAll('.theme-card').forEach(function(card){
-    card.classList.toggle('active', card.dataset.theme === (data.settings.designTheme || 'teal'));
+  document.querySelectorAll('.theme-card[data-theme]').forEach(function(card){
+    card.classList.toggle('active', !data.settings.customThemeId && card.dataset.theme === (data.settings.designTheme || 'teal'));
   });
 }
 
@@ -915,6 +916,7 @@ export function switchSettingsSub(sub){
     renderGradeScaleSettings();
   }
   if (sub === 'colors') {
+    _colorMode = _currentColorMode();
     renderColorEditor();
   }
   if (sub === 'appearance') {
@@ -1615,7 +1617,7 @@ export async function handleAttachmentUpload(event) {
 export function showSaveSuccess(btn){
   if (!btn || btn.dataset.saving) return;
   btn.dataset.saving = '1';
-  var origHtml = btn.innerHTML;
+  var origHtml = btn.dataset.busyHtml || btn.innerHTML;
   var origBg = btn.style.background;
   var origColor = btn.style.color;
   btn.innerHTML = svgIcon('check', 16) + ' تم الحفظ';
@@ -1644,7 +1646,7 @@ export function normalizeArabicMatch(str){
 
 export function stripGroupCodeForMatch(name){
   if (!name) return '';
-  var s = String(name).trim();
+  var s = String(name).replace(/[٠-٩]/g, function(d){ return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }).replace(/[۰-۹]/g, function(d){ return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }).trim();
   var prev;
   do {
     prev = s;
@@ -1889,6 +1891,13 @@ function _showSaveToast(msg){
 }
 
 export async function saveSession(btn){
+  if (btn && btn.dataset && btn.dataset.busy === '1') return;
+  if (btn && btn.dataset) {
+    btn.dataset.busy = '1';
+    btn.dataset.busyHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'جاري الحفظ...';
+  }
   try {
     if (data.activeTimer) stopLessonTimer(true);
     var outEl = document.getElementById('output');
@@ -2000,6 +2009,15 @@ export async function saveSession(btn){
   } catch(e){
     console.error(e);
     showNotify('خطأ في الحفظ');
+  } finally {
+    if (btn && btn.dataset && btn.dataset.busy === '1') {
+      if (btn.dataset.saving !== '1') {
+        btn.innerHTML = btn.dataset.busyHtml || btn.innerHTML;
+        btn.disabled = false;
+      }
+      delete btn.dataset.busy;
+      delete btn.dataset.busyHtml;
+    }
   }
 }
 
@@ -5217,7 +5235,7 @@ function _capturePalette(mode){
   var out = {};
   var stored = _colorPalette(mode);
   COLOR_VARS.forEach(function(v){
-    out[v.k] = stored[v.k] || _hexOf(_themeColor(v.k)) || '#000000';
+    if (stored[v.k]) out[v.k] = stored[v.k];
   });
   return out;
 }
@@ -5246,8 +5264,10 @@ export function applyCustomTheme(id){
   if(!t) return;
   if(!data.settings.customColors) data.settings.customColors = { day: {}, night: {} };
   data.settings.customColors = { day: deepClone(t.day || {}), night: deepClone(t.night || {}) };
+  data.settings.customThemeId = id;
   saveData();
   applyDesignTheme(data.settings.designTheme || 'teal');
+  updateThemeSelector();
   renderCustomThemes();
   showNotify('🎨 ' + t.name);
 }
@@ -5275,7 +5295,7 @@ export function renderCustomThemes(){
     var accent = p['--accent-green'] || '#2dd4bf';
     var muted = p['--text-muted'] || '#71717a';
     html += '<div>'
-      + '<button class="theme-card" onclick="applyCustomTheme(\'' + t.id + '\')">'
+      + '<button class="theme-card' + ((data.settings && data.settings.customThemeId === t.id) ? ' active' : '') + '" onclick="applyCustomTheme(\'' + t.id + '\')">'
       + '<div class="theme-preview" style="background:' + bg + ';border:1px solid ' + border + '"><div class="tp-side" style="background:' + card + '"><div style="background:' + accent + '"></div><div style="background:' + muted + '"></div><div style="background:' + muted + '"></div></div><div class="tp-main" style="background:' + surface + '"><div style="background:' + accent + '"></div><div style="background:' + border + '"></div><div style="background:' + border + '"></div></div></div>'
       + '<div class="theme-name"><span class="theme-dot" style="background:' + accent + '"></span>' + escapeHtml(t.name) + '</div>'
       + '<div class="theme-desc">ثيم مخصص</div>'
@@ -5307,10 +5327,10 @@ export function renderColorEditor(){
     }
     var val = pal[v.k] || _themeColor(v.k) || '#000000';
     var prev = _miniPreview(pal, { k: v.k, val: val });
-    html += prev
+    html += '<div id="prev-' + v.k.replace(/^--/, '') + '">' + prev + '</div>'
       + '<div class="form-row-2">'
-      + '<div class="form-field"><label>' + v.l + '</label><input type="color" value="' + escapeAttr(val) + '" oninput="onColorPick(\'' + v.k + '\', this.value)"></div>'
-      + '<div class="form-field"><label>HEX</label><input type="text" value="' + escapeAttr(val) + '" onchange="onColorPick(\'' + v.k + '\', this.value)"></div>'
+      + '<div class="form-field"><label>' + v.l + '</label><input type="color" value="' + escapeAttr(val) + '" onchange="onColorPick(\'' + v.k + '\', this.value)"></div>'
+      + '<div class="form-field"><label>HEX</label><input type="text" id="hex-' + v.k.replace(/^--/, '') + '" value="' + escapeAttr(val) + '" onchange="onColorPick(\'' + v.k + '\', this.value)"></div>'
       + '</div>';
   });
   box.innerHTML = html;
@@ -5327,7 +5347,10 @@ export function onColorPick(key, val){
   if(!data.settings.customColors[_colorMode]) data.settings.customColors[_colorMode] = {};
   data.settings.customColors[_colorMode][key] = v;
   if(_colorMode === _currentColorMode()) applyCustomColors();
-  renderColorEditor();
+  var prevEl = document.getElementById('prev-' + key.replace(/^--/, ''));
+  if (prevEl) prevEl.innerHTML = _miniPreview(data.settings.customColors[_colorMode], { k: key, val: v });
+  var hexEl = document.getElementById('hex-' + key.replace(/^--/, ''));
+  if (hexEl && hexEl.value !== v) hexEl.value = v;
   saveData();
 }
 
