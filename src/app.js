@@ -140,6 +140,7 @@ import {
 import {
   REPORT_I18N,
   translateTextsOnline,
+  transliterateNamesOnline,
   testGeminiApiKey,
   clearTranslationCache
 } from './i18n.js';
@@ -1039,7 +1040,7 @@ export function buildStudentCardHTML(i){
   var hwTypes = activeTypes.filter(function(t){ return t.section === 'homework'; });
   var studyHtml = studyTypes.map(function(t){ return renderRow('study', t.name, t.form, activeTypes); }).join('');
   var hwHtml = hwTypes.map(function(t){ return renderRow('homework', t.name, t.form, activeTypes); }).join('');
-  return '<div class="student-card student-form-card" data-index="' + i + '">'
+  return '<div class="student-card student-form-card" data-index="' + i + '" data-student-id="">'
     + '<div class="student-header">'
     + '<div class="student-avatar">' + (i+1) + '</div>'
     + '<div class="student-info">'
@@ -1261,8 +1262,72 @@ export function saveDraft(){
 }
 
 /* ═══════════════ COLLECT / RESTORE FORM STATE ═══════════════ */
+function _formGroupId(){
+  var gEl = document.getElementById('groupName');
+  var nm = gEl ? String(gEl.value || '').trim() : '';
+  if (_currentLessonContext && _currentLessonContext.groupId) {
+    var cg = data.groups.find(function(g){ return g.id === _currentLessonContext.groupId; });
+    if (cg && normalize(cg.name) === normalize(nm)) return cg.id;
+  }
+  var g = findGroupSmart(nm);
+  return g ? g.id : '';
+}
+
+function _cardStudentId(card, grpId){
+  var id = (card && card.dataset) ? String(card.dataset.studentId || '') : '';
+  if(!id) return '';
+  var s = data.students.find(function(x){ return x.id === id; });
+  if(!s) return '';
+  if(grpId && s.groupId !== grpId) return '';
+  var inp = card.querySelector('.student-name');
+  var typed = inp ? String(inp.value || '').trim() : '';
+  if(typed && normalize(s.name) !== normalize(typed)) return '';
+  return s.id;
+}
+
+function _formStudentIds(){
+  var out = [];
+  document.querySelectorAll('.student-card').forEach(function(c){
+    out.push(String((c.dataset && c.dataset.studentId) || ''));
+  });
+  return out;
+}
+
+function _reportProvenanceTrusted(text){
+  var prov = (typeof window !== 'undefined') ? window.__lastGeneratedReport : null;
+  if(!prov || !prov.identity) return null;
+  var t = String(text || '').trim();
+  if(!prov.text || String(prov.text).trim() !== t) return null;
+  var curIds = _formStudentIds();
+  if(!Array.isArray(prov.identity.studentIds)) return null;
+  if(prov.identity.studentIds.join('|') !== curIds.join('|')) return null;
+  if(String(prov.identity.groupId || '') !== String(_formGroupId() || '')) return null;
+  return prov;
+}
+
+function _uniqueStudentMatch(grp, rawStudentName){
+  if(!grp || !rawStudentName || !data || !Array.isArray(data.students)) return null;
+  var raw = String(rawStudentName).trim();
+  if(!raw) return null;
+  var cands = data.students.filter(function(s){ return s.groupId === grp.id; });
+  function pick(list){
+    if(list.length === 1) return list[0];
+    if(list.length > 1) return null;
+    return undefined;
+  }
+  var r = pick(cands.filter(function(s){ return normalize(s.name) === normalize(raw); }));
+  if(r !== undefined) return r;
+  r = pick(cands.filter(function(s){ return _matchEnglishName(s.nameEn, raw); }));
+  if(r !== undefined) return r;
+  r = pick(cands.filter(function(s){ return normalizeArabicMatch(s.name) === normalizeArabicMatch(raw); }));
+  if(r !== undefined) return r;
+  return findStudentInGroupSmart(grp, raw);
+}
+
 export function collectFormState(){
+  var _grpId = _formGroupId();
   var state = {
+    groupId: _grpId,
     group: document.getElementById('groupName').value,
     teacher: document.getElementById('teacherName').value,
     teacherGender: (data.settings && data.settings.teacherGender) || 'male',
@@ -1277,6 +1342,7 @@ export function collectFormState(){
   };
   document.querySelectorAll('.student-card').forEach(function(c){
     var st = {
+      id: _cardStudentId(c, _grpId),
       name: c.querySelector('.student-name').value,
       gender: (c.querySelector('.student-gender')||{}).value || 'male',
       attendance: c.querySelector('.student-attendance').value,
@@ -1368,6 +1434,7 @@ export function applyState(state){
     var card = cards[i];
     if(!card) return;
     card.querySelector('.student-name').value = safe(st.name);
+    card.dataset.studentId = st.id || '';
     card._lessonRowTypes = Array.isArray(st.rowTypes) ? deepClone(st.rowTypes) : null;
     card._rowSuffixes = Array.isArray(st.rowSuffixes) ? deepClone(st.rowSuffixes) : [];
     var genderSel = card.querySelector('.student-gender');
@@ -1511,6 +1578,7 @@ export function pickGroup(groupId, targetStudentIds, keepContext){
       sts.forEach(function(s, i){
         if(inputs[i]) inputs[i].value = s.name;
         if(cards[i]){
+          cards[i].dataset.studentId = s.id;
           cards[i]._lessonRowTypes = null;
           var gSel = cards[i].querySelector('.student-gender');
           if(gSel) gSel.value = s.gender || 'male';
@@ -1666,20 +1734,41 @@ export function stripGroupCodeForMatch(name){
   return s;
 }
 
-async function ensureEnglishName(rec, arabicName){
+async function ensureEnglishName(rec, arabicName, force){
   if(!rec || !arabicName) return;
-  if(rec.nameEn && String(rec.nameEn).trim()) return;
+  if(!force && rec.nameEn && String(rec.nameEn).trim()) return;
   try {
-    var r = await translateTextsOnline([arabicName], 'en');
+    var r = await transliterateNamesOnline([arabicName]);
     var v = (r && r.map) ? r.map[arabicName] : '';
     v = v ? String(v).trim() : '';
-    if(v && v !== String(arabicName).trim()) rec.nameEn = v;
+    if(!v) return;
+    var hasArabic = /[\u0600-\u06FF]/.test(String(arabicName));
+    if(v !== String(arabicName).trim() || !hasArabic) rec.nameEn = v;
   } catch(e){}
 }
 
+export function regenerateEnglishName(kind, id){
+  var rec = (kind === 'group')
+    ? data.groups.find(function(g){ return g.id === id; })
+    : data.students.find(function(s){ return s.id === id; });
+  if(!rec) return;
+  var inputId = (kind === 'group') ? 'editGroupNameEn' : 'editStudentNameEn';
+  var el = document.getElementById(inputId);
+  var btn = document.getElementById(inputId + 'Btn');
+  if(btn) btn.disabled = true;
+  var baseName = (kind === 'group')
+    ? ((document.getElementById('editGroupName') || {}).value || rec.name).trim()
+    : ((document.getElementById('editStudentName') || {}).value || rec.name).trim();
+  Promise.resolve(ensureEnglishName(rec, baseName, true)).then(function(){
+    if(el) el.value = rec.nameEn || '';
+    if(btn) btn.disabled = false;
+    showNotify(rec.nameEn ? 'تم توليد الاسم الإنجليزي' : 'محتاج مفتاح Gemini لتوليد الاسم');
+  });
+}
+
 function _matchEnglishName(storedEn, raw){
-  var a = String(storedEn || '').trim().toLowerCase();
-  var b = String(raw || '').trim().toLowerCase();
+  var a = normalizeArabicMatch(storedEn);
+  var b = normalizeArabicMatch(raw);
   return Boolean(a) && a === b;
 }
 
@@ -1743,6 +1832,9 @@ export async function resolveFormOrReportContext(reportText){
   var txt = String(reportText || '').trim();
   if (!txt) return null;
 
+  // التقرير اللي اتولد من نفس النموذج مش محتاج يسأل: النموذج هو المصدر
+  if (_reportProvenanceTrusted(txt)) return null;
+
   var groupInput = document.getElementById('groupName');
   var formGroup = (groupInput && groupInput.value) ? groupInput.value.trim() : '';
   var formStudentNames = [];
@@ -1773,6 +1865,7 @@ export async function resolveFormOrReportContext(reportText){
     var studentsList = (Array.isArray(p.students) ? p.students : []).map(function(st){
       var att = st.attendance || 'present';
       var obj = {
+        id: '',
         name: String(st.name || '').trim(),
         attendance: att,
         level: st.level || (att === 'present' ? 'ممتاز' : ''),
@@ -1790,6 +1883,8 @@ export async function resolveFormOrReportContext(reportText){
     }).filter(function(st){ return Boolean(st.name); });
 
     return {
+      fromReport: true,
+      groupId: '',
       group: grpNameVal,
       teacher: teacherVal,
       teacherGender: (data.settings && data.settings.teacherGender) || 'male',
@@ -1909,8 +2004,24 @@ export async function saveSession(btn){
     var rawReportVal = (outEl && outEl.value) ? outEl.value : (sheetEl ? sheetEl.value : '');
     var extracted = await resolveFormOrReportContext(rawReportVal);
     var state = extracted || collectFormState();
+    var _fromReport = Boolean(state.fromReport);
     if(!state.group || !state.group.trim()){ showNotify('أدخل اسم المجموعة'); return; }
-    var group = findGroupSmart(state.group);
+
+    // ── الهوية: بالـ id أولاً، وبعدها بالاسم، وعمرنا ما ننشئ من اسم جاي من ترجمة
+    var group = state.groupId ? (data.groups.find(function(g){ return g.id === state.groupId; }) || null) : null;
+    if(!group) group = findGroupSmart(state.group);
+    if(!group && !_fromReport){
+      var _fgEl = document.getElementById('groupName');
+      var _fgName = (_fgEl && _fgEl.value) ? _fgEl.value.trim() : '';
+      if(_fgName) group = findGroupSmart(_fgName);
+    }
+    if(!group && _fromReport){
+      var _candName = String(state.group || '').trim();
+      if(!confirm('المجموعة «' + _candName + '» مش موجودة في التطبيق.\n\n«موافق» = إنشاء مجموعة جديدة بالاسم ده\n«إلغاء» = وقف الحفظ')){
+        showNotify('تم إلغاء الحفظ'); return;
+      }
+    }
+    var _groupIsNew = false;
 
     var ctx = (group && _currentLessonContext && _currentLessonContext.groupId === group.id)
       ? _currentLessonContext
@@ -1953,37 +2064,54 @@ export async function saveSession(btn){
     }
 
     if(!group){
-      var _fgEl = document.getElementById('groupName');
-      var _fgName = (_fgEl && _fgEl.value) ? _fgEl.value.trim() : '';
-      if(_fgName) group = findGroupSmart(_fgName);
-    }
-    if(!group){
       group = {id: genId(), name: state.group.trim(), nameEn: '', teacherName: state.teacher || '', constants: [], schedule: [], timezone: '', link: '', location: '', createdAt: new Date().toISOString()};
       data.groups.push(group);
+      _groupIsNew = true;
     }
+    if(_fromReport) state.group = group.name;
     await ensureEnglishName(group, group.name);
     if(!group.constants) group.constants = [];
     if(!group.schedule) group.schedule = [];
     if(!group.teacherName && state.teacher) group.teacherName = state.teacher;
 
-    var ids = [];
     var _nameJobs = [];
-    state.students.forEach(function(st){
+    var _pendingNew = [];
+    state.students.forEach(function(st, _i){
       var nm = normalize(st.name);
       if(!nm) return;
-      var student = findStudentInGroupSmart(group, st.name);
-      if(!student){
-        student = {id: genId(), name: st.name.trim(), nameEn: '', groupId: group.id, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: st.gender || 'male'};
-        data.students.push(student);
-      } else {
-        if (st.gender) student.gender = st.gender;
-      }
+      var student = null;
+      if(st.id) student = data.students.find(function(x){ return x.id === st.id && x.groupId === group.id; }) || null;
+      if(!student) student = _fromReport ? _uniqueStudentMatch(group, st.name) : findStudentInGroupSmart(group, st.name);
+      if(!student){ _pendingNew.push(st); return; }
+      if (st.gender) student.gender = st.gender;
       if(!student.constants) student.constants = [];
       if (st.attendance === 'present' && st.level) student.currentLevel = st.level;
-      ids.push(student.id);
+      st._sid = student.id;
+      if(_fromReport) st.name = student.name;
       if(!student.nameEn) _nameJobs.push(ensureEnglishName(student, student.name));
     });
+    if(_fromReport){
+      // نص ملصوق من بره: نعرض الربط الفعلي قبل أي كتابة، والإلغاء معناها مفيش حفظ
+      var _mapLines = state.students.filter(function(st){ return Boolean(normalize(st.name)); }).map(function(st){
+        var _m = st._sid ? data.students.find(function(x){ return x.id === st._sid; }) : null;
+        return '• ' + String(st.name || '').trim() + ' ← ' + (_m ? _m.name : 'طالب جديد');
+      });
+      if(!confirm('ربط طلاب التقرير بالمجموعة «' + group.name + '»:\n' + _mapLines.join('\n') + '\n\n«موافق» = الحفظ بالربط ده\n«إلغاء» = وقف الحفظ')){
+        if(_groupIsNew) data.groups = data.groups.filter(function(g){ return g.id !== group.id; });
+        showNotify('تم إلغاء الحفظ'); return;
+      }
+    }
+    if(_pendingNew.length){
+      _pendingNew.forEach(function(st){
+        var student = {id: genId(), name: String(st.name || '').trim(), nameEn: '', groupId: group.id, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: st.gender || 'male'};
+        data.students.push(student);
+        if (st.attendance === 'present' && st.level) student.currentLevel = st.level;
+        st._sid = student.id;
+        _nameJobs.push(ensureEnglishName(student, student.name));
+      });
+    }
     if(_nameJobs.length) await Promise.all(_nameJobs);
+    var ids = state.students.map(function(st){ return st._sid; }).filter(Boolean);
 
     var report = (rawReportVal && rawReportVal.trim()) ? rawReportVal : generateReportText();
     data.sessions.push({
@@ -2587,9 +2715,11 @@ export function createGroup(){
   var v = document.getElementById('newGroupName').value.trim();
   if(!v){ showNotify('أدخل اسمًا'); return; }
   if(data.groups.find(function(g){ return normalize(g.name) === normalize(v); })){ showNotify('الاسم موجود'); return; }
-  data.groups.push({id: genId(), name: v, teacherName: data.settings.teacherName || '', constants: [], schedule: [], timezone: '', link: '', location: '', createdAt: new Date().toISOString()});
+  var _ng = {id: genId(), name: v, nameEn: '', teacherName: data.settings.teacherName || '', constants: [], schedule: [], timezone: '', link: '', location: '', createdAt: new Date().toISOString()};
+  data.groups.push(_ng);
   saveData(); closeGenericModal(); renderGroupsList();
   showNotify('تم إنشاء المجموعة');
+  ensureEnglishName(_ng, _ng.name).then(function(){ saveData(); });
 }
 
 export function openGroupDetail(id, opts){
@@ -2710,6 +2840,7 @@ export function editGroup(id){
   var locOpts = '<option value="">— بدون —</option>' + (data.settings.workLocations||[]).map(function(l){ return '<option value="'+escapeAttr(l)+'"'+(g.location===l?' selected':'')+'>'+escapeHtml(l)+'</option>'; }).join('');
   openGenericModal('تعديل المجموعة',
     '<div class="form-field"><label>اسم المجموعة</label><input type="text" id="editGroupName" value="'+escapeAttr(g.name)+'"></div>'
+    +'<div class="form-field"><label>الاسم الإنجليزي (نقل صوتي، مش ترجمة)</label><div style="display:flex;gap:8px"><input type="text" id="editGroupNameEn" dir="ltr" style="flex:1;text-align:left" value="'+escapeAttr(g.nameEn||'')+'" placeholder="Osret Al-Nadhir"><button type="button" class="btn btn-secondary" id="editGroupNameEnBtn" style="width:auto;margin:0;padding:10px 14px" onclick="regenerateEnglishName(\'group\',\''+id+'\')">توليد</button></div><div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">ده الاسم اللي بيظهر في التقرير الإنجليزي وبيتم بيه التعرف على المجموعة</div></div>'
     +'<div class="form-field"><label>اسم المعلم</label><input type="text" id="editGroupTeacher" value="'+escapeAttr(g.teacherName||'')+'"></div>'
     +'<div class="form-field"><label>توقيت الطالب</label><div style="display:flex;gap:8px"><input type="text" id="editGroupTimezone" value="'+escapeAttr(g.timezone||'')+'" readonly placeholder="اضغط للاختيار" onclick="openTimezonePicker(function(tz){document.getElementById(\'editGroupTimezone\').value=tz;})" style="flex:1;cursor:pointer"><button type="button" class="btn btn-secondary" onclick="openTimezonePicker(function(tz){document.getElementById(\'editGroupTimezone\').value=tz;})" style="padding:10px 14px">' + svgIcon('globe', 14) + '</button></div></div>'
     +'<div class="form-field"><label>رابط الحصة</label><input type="url" id="editGroupLink" value="'+escapeAttr(g.link||'')+'" placeholder="https://zoom.us/j/..."></div>'
@@ -2726,7 +2857,12 @@ export function saveGroupEdit(id){
   var g = data.groups.find(function(x){ return x.id === id; }); if(!g) return;
   var n = document.getElementById('editGroupName').value.trim();
   if(!n){ showNotify('أدخل اسمًا'); return; }
+  var _nameChanged = (normalize(g.name) !== normalize(n));
+  var _prevEn = String(g.nameEn || '').trim();
+  var _enEl = document.getElementById('editGroupNameEn');
+  var _enVal = _enEl ? String(_enEl.value || '').trim() : _prevEn;
   g.name = n;
+  g.nameEn = (_nameChanged && _enVal === _prevEn) ? '' : _enVal;
   g.teacherName = document.getElementById('editGroupTeacher').value.trim();
   g.timezone = document.getElementById('editGroupTimezone').value.trim();
   g.link = normalizeUrl((document.getElementById('editGroupLink')||{}).value || '');
@@ -2737,6 +2873,7 @@ export function saveGroupEdit(id){
   g.subjects = { quran: _gq ? !!_gq.checked : true, arabic: _ga ? !!_ga.checked : false, islamic: _gi ? !!_gi.checked : false };
   saveData(); closeGenericModal(); openGroupDetail(id);
   showNotify('تم التعديل');
+  if(!g.nameEn) ensureEnglishName(g, g.name).then(function(){ saveData(); openGroupDetail(id, {animate:false}); });
 }
 
 export async function deleteGroup(id){
@@ -2816,9 +2953,11 @@ export function createStudentInGroup(groupId){
   if(!v){ showNotify('أدخل اسمًا'); return; }
   if(data.students.find(function(s){ return s.groupId === groupId && normalize(s.name) === normalize(v); })){ showNotify('الاسم موجود'); return; }
   var gender = (document.getElementById('newStudentGender')||{}).value || 'male';
-  data.students.push({id: genId(), name: v, groupId: groupId, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: gender});
+  var _ns = {id: genId(), name: v, nameEn: '', groupId: groupId, constants: [], notes:'', phone:'', country:'', timezone:'', guardianName:'', birthDate:'', currentLevel:'', telegram:'', gender: gender};
+  data.students.push(_ns);
   saveData(); closeGenericModal(); openGroupDetail(groupId);
   showNotify('تم إضافة الطالب');
+  ensureEnglishName(_ns, _ns.name).then(function(){ saveData(); });
 }
 
 export function renderStudentsList(){
@@ -2967,6 +3106,7 @@ export function editStudent(id){
   levels.forEach(function(l){ levelOpts += '<option value="'+l+'"'+(s.currentLevel===l?' selected':'')+'>'+l+'</option>'; });
   openGenericModal('تعديل بيانات الطالب',
     '<div class="form-field"><label>اسم الطالب</label><input type="text" id="editStudentName" value="'+escapeAttr(s.name)+'"></div>'
+    +'<div class="form-field"><label>الاسم الإنجليزي (نقل صوتي، مش ترجمة)</label><div style="display:flex;gap:8px"><input type="text" id="editStudentNameEn" dir="ltr" style="flex:1;text-align:left" value="'+escapeAttr(s.nameEn||'')+'" placeholder="Ahmed"><button type="button" class="btn btn-secondary" id="editStudentNameEnBtn" style="width:auto;margin:0;padding:10px 14px" onclick="regenerateEnglishName(\'student\',\''+id+'\')">توليد</button></div><div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">ده الاسم اللي بيظهر في التقرير الإنجليزي وبيتم بيه التعرف على الطالب</div></div>'
     +'<div class="form-field"><label>الجنس</label><select id="editStudentGender"><option value="male"'+(s.gender!=='female'?' selected':'')+'>طالب (ذكر)</option><option value="female"'+(s.gender==='female'?' selected':'')+'>طالبة (أنثى)</option></select></div>'
     +'<div class="form-field"><label>المجموعة</label><select id="editStudentGroup">'+groupsHTML+'</select></div>'
     +'<div class="form-field"><label>اسم ولي الأمر</label><input type="text" id="editStudentGuardian" value="'+escapeAttr(s.guardianName||'')+'"></div>'
@@ -3004,7 +3144,11 @@ export function saveStudentEdit(id){
   if(!n){ showNotify('أدخل اسمًا'); return; }
   var oldName = s.name;
   var nameChanged = (normalize(oldName) !== normalize(n));
+  var _prevEnS = String(s.nameEn || '').trim();
+  var _enElS = document.getElementById('editStudentNameEn');
+  var _enValS = _enElS ? String(_enElS.value || '').trim() : _prevEnS;
   s.name = n;
+  s.nameEn = (nameChanged && _enValS === _prevEnS) ? '' : _enValS;
   s.gender = (document.getElementById('editStudentGender')||{}).value || 'male';
   var gid = document.getElementById('editStudentGroup').value;
   if(gid) s.groupId = gid;
@@ -3034,6 +3178,7 @@ export function saveStudentEdit(id){
   closeGenericModal();
   openStudentDetail(id);
   showNotify('تم الحفظ' + (nameChanged ? ' (محدَّث في السجل)' : ''));
+  if(!s.nameEn) ensureEnglishName(s, s.name).then(function(){ saveData(); });
 }
 
 export async function deleteStudent(id){
@@ -6770,6 +6915,7 @@ export function applyStudentPick(studentName){
     var groupName = normalize(groupNameEl ? groupNameEl.value : '');
     var grp = data.groups.find(function(g){ return normalize(g.name) === groupName; });
     var studentObj = grp ? data.students.find(function(s){ return s.groupId === grp.id && normalize(s.name) === normalize(studentName || ''); }) : null;
+    card.dataset.studentId = studentObj ? studentObj.id : '';
     var gSel = card.querySelector('.student-gender');
     if (gSel) gSel.value = (studentObj && studentObj.gender) || 'male';
     updateStudentCardGender(card);
@@ -6875,6 +7021,7 @@ if (typeof window !== 'undefined') {
   stripGroupCodeForMatch,
   findGroupSmart,
   findStudentInGroupSmart,
+  regenerateEnglishName,
   resolveFormOrReportContext,
   saveSession,
   shareReportWhatsApp,

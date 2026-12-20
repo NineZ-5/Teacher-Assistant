@@ -458,6 +458,70 @@ export async function translateTextsOnline(texts, targetLang){
   }
 }
 
+export async function transliterateNamesOnline(texts){
+  var map = {};
+  if (!Array.isArray(texts) || !texts.length) {
+    return { map: map, missingKey: false, offline: false, failed: false };
+  }
+
+  var unique = [];
+  texts.forEach(function(item){
+    if (item === null || typeof item === 'undefined') return;
+    var s = String(item).trim();
+    if (!s) return;
+    if (unique.indexOf(s) === -1) unique.push(s);
+  });
+  if (!unique.length) {
+    return { map: map, missingKey: false, offline: false, failed: false };
+  }
+
+  var uncached = [];
+  unique.forEach(function(s){
+    var cached = getCachedTranslation(s, 'en:name');
+    if (cached) {
+      map[s] = cached;
+    } else {
+      map[s] = s;
+      uncached.push(s);
+    }
+  });
+  if (!uncached.length) {
+    return { map: map, missingKey: false, offline: false, failed: false };
+  }
+
+  var apiKey = (typeof window !== 'undefined' && window.data && window.data.settings && window.data.settings.geminiApiKey || '').trim();
+  var isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (!apiKey || isOffline) {
+    return { map: map, missingKey: !apiKey, offline: isOffline, failed: false };
+  }
+
+  var prompt = 'Transliterate the following Arabic names into Latin letters, the way they are pronounced. Do NOT translate their meaning.\n'
+    + 'Rules:\n'
+    + '- Return ONLY a single valid JSON object.\n'
+    + '- The JSON object keys MUST be the EXACT original strings from the input array below, and each value MUST be the transliteration.\n'
+    + '- Keep "ال" as "Al-" when it belongs to the name, and keep the word order: "أهل القرآن" -> "Ahl Al-Quran" (never "People of the Quran"), "أسرة النذير" -> "Osret Al-Nadhir", "أحمد" -> "Ahmed", "عبد الرحمن" -> "Abd Al-Rahman".\n'
+    + '- If an input is already written in Latin letters, return it exactly unchanged.\n'
+    + 'Input JSON array:\n' + JSON.stringify(uncached);
+
+  try {
+    var parsed = await callGeminiGenerateJson(apiKey, prompt);
+    if (parsed && typeof parsed === 'object') {
+      uncached.forEach(function(orig){
+        var tr = parsed[orig];
+        if (typeof tr === 'string' && tr.trim()) {
+          var cleanTr = tr.trim();
+          map[orig] = cleanTr;
+          setCachedTranslation(orig, 'en:name', cleanTr);
+        }
+      });
+    }
+    return { map: map, missingKey: false, offline: false, failed: false };
+  } catch (err) {
+    console.warn('transliterateNamesOnline failed:', err);
+    return { map: map, missingKey: false, offline: false, failed: true, errorMsg: err && err.message ? err.message : 'Transliteration failed' };
+  }
+}
+
 export async function testGeminiApiKey(apiKey){
   var key = String(apiKey || '').trim();
   if (!key) return { ok: false, error: 'يرجى إدخال مفتاح Gemini API أولاً' };
@@ -492,6 +556,7 @@ if (typeof window !== 'undefined') {
     callGeminiGenerateJson,
     _callGeminiGenerateJson,
     translateTextsOnline,
+    transliterateNamesOnline,
     testGeminiApiKey
   });
 }

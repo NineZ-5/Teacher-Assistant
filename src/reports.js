@@ -3,7 +3,7 @@
    ═══════════════════════════════════════════════════════════ */
 
 import { normalize, escapeHtml, escapeAttr, showNotify } from './utils.js';
-import { data } from './storage.js';
+import { data, saveData } from './storage.js';
 import { getTeacherTimezone, convertTimeBetweenTimezones } from './timezone.js';
 import {
   REPORT_I18N,
@@ -13,6 +13,7 @@ import {
   translateDuration,
   translateStandardRowType,
   translateTextsOnline,
+  transliterateNamesOnline,
   callGeminiGenerateJson
 } from './i18n.js';
 
@@ -345,8 +346,6 @@ export async function generateReportTextAsync(lang){
   var groupConstants = grpObj ? (grpObj.constants || []) : [];
 
   var stringsToTranslate = [];
-  if(group) stringsToTranslate.push(group);
-  if(teacher.trim()) stringsToTranslate.push(teacher.trim());
   groupConstants.forEach(function(c){
     if(c.key && c.value && normalize(c.key) !== 'المراجع' && normalize(c.key) !== 'مواعيد الأسرة'){
       stringsToTranslate.push(c.key);
@@ -359,7 +358,6 @@ export async function generateReportTextAsync(lang){
   for(var i = 0; i < cards.length; i++){
     var card = cards[i];
     var rawName = card.querySelector('.student-name').value || '';
-    if(rawName.trim()) stringsToTranslate.push(rawName.trim());
     var att = card.querySelector('.student-attendance').value;
     var studentObj = null;
     if(grpObj){ studentObj = data.students.find(function(s){ return s.groupId === grpObj.id && normalize(s.name) === normalize(rawName); }); }
@@ -425,7 +423,27 @@ export async function generateReportTextAsync(lang){
   var res = await translateTextsOnline(stringsToTranslate, 'en');
   var map = res.map || {};
 
-  var groupEn = group ? (map[group] || group) : '';
+  // الأسماء بتتكتب بالحروف اللاتينية (نقل صوتي) مش بتترجم، والاسم المحفوظ هو المرجع
+  var nameTexts = [];
+  if(group) nameTexts.push(group);
+  if(teacher.trim()) nameTexts.push(teacher.trim());
+  cardInfos.forEach(function(info){ if(info.rawName.trim()) nameTexts.push(info.rawName.trim()); });
+  var nameRes = await transliterateNamesOnline(nameTexts);
+  var nameMap = nameRes.map || {};
+  var _aliasDirty = false;
+  function _enName(raw, rec){
+    raw = String(raw || '').trim();
+    if(!raw) return '';
+    if(rec && rec.nameEn && String(rec.nameEn).trim()) return String(rec.nameEn).trim();
+    var v = String(nameMap[raw] || raw).trim();
+    if(rec && v && !/[\u0600-\u06FF]/.test(v) && (v !== raw || !/[\u0600-\u06FF]/.test(raw))){
+      rec.nameEn = v;
+      _aliasDirty = true;
+    }
+    return v;
+  }
+
+  var groupEn = group ? _enName(group, grpObj) : '';
   var report = BOX_EN_TOP + '\n';
   report += '    📚 ' + t.lessonReportTitle + '    \n';
   report += BOX_EN_BOT + '\n\n';
@@ -448,7 +466,7 @@ export async function generateReportTextAsync(lang){
     var card = info.card;
     var att = info.att;
     var studentObj = info.studentObj;
-    var displayName = info.rawName.trim() ? (map[info.rawName.trim()] || info.rawName.trim()) : '(No name)';
+    var displayName = info.rawName.trim() ? (_enName(info.rawName.trim(), info.studentObj) || info.rawName.trim()) : '(No name)';
     var attLabel = (t.att && t.att[att]) || att;
 
     report += SEP_EN + '\n';
@@ -501,12 +519,13 @@ export async function generateReportTextAsync(lang){
   });
 
   if(teacher.trim() !== ''){
-    var tTeacher = map[teacher.trim()] || teacher;
+    var tTeacher = _enName(teacher.trim(), null) || teacher;
     var teacherPrefix = teacherGender === 'female' ? '👩🏫 ' : '👨🏫 ';
     report += SEP_EN + '\n';
     report += teacherPrefix + t.teacher + ': ' + tTeacher + '\n';
   }
 
+  if(_aliasDirty){ try { saveData(); } catch(e){} }
   return { text: report, meta: res };
 }
 
@@ -552,6 +571,33 @@ function _clearTransMethodLine(){
   });
 }
 
+function _captureReportIdentity(){
+  var gEl = document.getElementById('groupName');
+  var gName = gEl ? String(gEl.value || '').trim() : '';
+  var grp = null;
+  if(gName && Array.isArray(data.groups)){
+    grp = data.groups.find(function(g){ return normalize(g.name) === normalize(gName); }) || null;
+  }
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.student-card'));
+  return {
+    groupId: grp ? grp.id : '',
+    groupName: gName,
+    studentIds: cards.map(function(c){ return (c.dataset && c.dataset.studentId) || ''; }),
+    studentNames: cards.map(function(c){ var i = c.querySelector('.student-name'); return i ? String(i.value || '').trim() : ''; })
+  };
+}
+
+function _markReportIdentity(text, lang){
+  try {
+    window.__lastGeneratedReport = {
+      text: String(text || ''),
+      lang: lang || 'ar',
+      identity: _captureReportIdentity(),
+      at: Date.now()
+    };
+  } catch(e){}
+}
+
 export async function generateReport(lang){
   lang = lang || 'ar';
   var out = document.getElementById('output');
@@ -561,6 +607,7 @@ export async function generateReport(lang){
     _clearTransMethodLine();
     if(out){ out.value = text; out.dir = 'rtl'; }
     if(so){ so.value = text; so.dir = 'rtl'; }
+    _markReportIdentity(text, 'ar');
     showNotify('تم إنشاء التقرير');
     if(window.innerWidth < 1024 && typeof window.openReportSheet === 'function'){
       window.openReportSheet();
@@ -580,6 +627,7 @@ export async function generateReport(lang){
     _setTransMethodLine(meta);
     if(out){ out.value = enText; out.dir = 'ltr'; }
     if(so){ so.value = enText; so.dir = 'ltr'; }
+    _markReportIdentity(enText, 'en');
     if(meta.missingKey){
       showNotify('تم إنشاء التقرير (أضف مفتاح Gemini في الإعدادات لترجمة الأسماء والملاحظات الحرة)');
     } else if(meta.offline){
