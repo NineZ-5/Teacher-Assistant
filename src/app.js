@@ -263,6 +263,7 @@ export function applyDesignTheme(themeId){
 export function changeDesignTheme(themeId){
   if (!data.settings) data.settings = {};
   data.settings.designTheme = themeId;
+  data.settings.customColors = { day: {}, night: {} };
   saveData();
   applyDesignTheme(themeId);
   updateThemeSelector();
